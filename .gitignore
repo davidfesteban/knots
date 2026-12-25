@@ -1,0 +1,17 @@
+.DS_Store
+DerivedData/
+build/
+.build/
+*.xcuserstate
+xcuserdata/
+.env*
+node_modules/
+*.sqlite*
+*.db*
+*.mobileprovision
+*.p12
+*.app/
+*.ipa
+*.xcarchive/
+
+Local.xcconfig

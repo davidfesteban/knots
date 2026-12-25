@@ -1,0 +1,416 @@
+import SwiftUI
+
+struct Editor: View {
+    @AppStorage("theme") var theme = Theme.beige
+    var palette: Palette { theme.palette }
+    @Binding var page: Page
+    @Binding var assist: Bool
+    @EnvironmentObject var library: Library
+    @FocusState private var focus: Field?
+    @State private var draft = ""
+    @State private var editing: Row?
+    @State private var name = ""
+    @State private var column: UUID?
+    @State private var naming = false
+    @State private var entryLane: UUID?
+    @State private var newCard = ""
+    @State private var visibleLane: UUID?
+    enum Field: Hashable {
+        case title, body, item
+        case card(UUID)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                #if os(iOS)
+                    Button {
+                        commitEntry()
+                        library.editorOpen = false
+                    } label: {
+                        Image(systemName: "chevron.left").font(.headline).frame(width: 28, height: 42)
+                    }.accessibilityLabel("Back")
+                #endif
+                Label(page.kind.name, systemImage: page.kind.icon).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.hue(page.kind))
+                Spacer()
+                Text(library.dirty.contains(page.id) ? "Unsaved" : "")
+                    .foregroundStyle(palette.muted).font(.caption)
+                Button {
+                    assist = true
+                } label: {
+                    Label("Ask AI", systemImage: "sparkles").font(.subheadline.weight(.medium)).padding(
+                        .horizontal, 13
+                    ).padding(.vertical, 9).foregroundStyle(palette.accent).background(
+                        palette.accent.opacity(0.08), in: Capsule())
+                }
+                #if os(macOS)
+                    Button {
+                        commitEntry()
+                        let target = page
+                        Task { await library.discard(target) }
+                    } label: {
+                        Image(systemName: "trash").frame(width: 30, height: 36)
+                    }
+                    .accessibilityLabel("Move to Trash").help("Move to Trash (⌘⌫)")
+                #endif
+                Menu {
+                    ShareLink(item: page.source) {
+                        Label("Share Markdown", systemImage: "square.and.arrow.up")
+                    }
+                    Button(role: .destructive) {
+                        commitEntry()
+                        let target = page
+                        Task { await library.discard(target) }
+                    } label: {
+                        Label("Move to Trash", systemImage: "trash")
+                    }
+                    if page.kind == .board { Button("Add column") { rename(nil) } }
+                    Button("Save now") { Task { await library.flush(page.id) } }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.title3).frame(width: 28, height: 36)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+                    "More options")
+            }.padding(.bottom, 19)
+            if page.raw {
+                Text(page.title).font(.title2.bold())
+            } else {
+                TextField("Untitled " + page.kind.rawValue, text: $page.title)
+                    .font(.system(size: 33, weight: .semibold, design: .serif)).focused(
+                        $focus, equals: .title
+                    ).textFieldStyle(.plain)
+                    .onSubmit {
+                        switch page.kind {
+                        case .list: focus = .item
+                        case .note: focus = .body
+                        case .board: if let first = page.lanes.first { add(first) }
+                        }
+                    }
+            }
+            switch page.kind {
+            case .board:
+                HStack {
+                    Text(page.summary).foregroundStyle(palette.muted)
+                    Spacer()
+                    Button {
+                        rename(nil)
+                    } label: {
+                        Label("Column", systemImage: "plus").foregroundStyle(palette.accent)
+                    }
+                }.font(.subheadline).padding(.top, 10).padding(.bottom, 24)
+                GeometryReader { geo in
+                    VStack(alignment: .leading, spacing: 12) {
+                        if geo.size.width < 550 {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack {
+                                    ForEach(page.lanes) { lane in
+                                        let active = (visibleLane ?? page.lanes.first?.id) == lane.id
+                                        Button {
+                                            withAnimation { visibleLane = lane.id }
+                                        } label: {
+                                            Text(lane.title).font(.subheadline.weight(.medium)).padding(
+                                                .horizontal, 14
+                                            ).padding(.vertical, 10)
+                                                .foregroundStyle(active ? palette.onAccent : palette.muted)
+                                                .background(
+                                                    active ? palette.accent : palette.wash, in: Capsule())
+                                        }
+                                    }
+                                }
+                            }.fixedSize(horizontal: false, vertical: true)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 14) {
+                                ForEach(Array(page.lanes.enumerated()), id: \.element.id) { index, lane in
+                                    ScrollView(.vertical, showsIndicators: false) {
+                                        laneView(lane, index: index).frame(
+                                            maxWidth: .infinity, alignment: .topLeading)
+                                    }
+                                    .frame(
+                                        width: geo.size.width < 550
+                                            ? geo.size.width - 28 : max(218, (geo.size.width - 28) / 3)
+                                    )
+                                    .id(lane.id)
+                                }
+                            }.scrollTargetLayout()
+                                .padding(.trailing, geo.size.width < 550 ? 28 : 0)
+                        }.scrollTargetBehavior(.viewAligned).scrollPosition(
+                            id: $visibleLane, anchor: .leading)
+                    }
+                }
+            case .list: checklist
+            case .note:
+                Divider().padding(.vertical, 18)
+                ZStack(alignment: .topLeading) {
+                    if page.text.isEmpty {
+                        Text("Start writing…").foregroundStyle(palette.muted).padding(.leading, 5)
+                            .padding(.top, 8)
+                    }
+                    TextEditor(text: $page.text).scrollContentBackground(.hidden).focused(
+                        $focus, equals: .body)
+                }.font(.system(size: 18)).lineSpacing(6)
+            }
+        }
+        .buttonStyle(.plain).padding(.horizontal, margin).padding(.vertical, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Backdrop())
+        .alert(column == nil ? "New column" : "Rename column", isPresented: $naming) {
+            TextField("Column name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                if let column, let i = page.lanes.firstIndex(where: { $0.id == column }) {
+                    page.lanes[i].title = clean(name)
+                } else {
+                    page.lanes.append(Lane(title: clean(name)))
+                }
+            }.disabled(clean(name).isEmpty)
+        }
+        .sheet(item: $editing) { row in
+            CardEdit(row: row, page: $page)
+        }
+        .onChange(of: focus) { old, next in
+            if old == .item && !clean(draft).isEmpty {
+                appendItem()
+                focus = next
+            }
+            if case .card(let id) = old, !clean(newCard).isEmpty {
+                appendCard(id)
+                focus = next
+            }
+        }
+        .onAppear { if page.title.isEmpty && !page.raw { focus = .title } }
+        .onDisappear {
+            commitEntry()
+            let id = page.id
+            Task { await library.flush(id) }
+        }
+        #if os(iOS)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        if focus == .item { appendItem() }
+                        if case .card(let id) = focus { appendCard(id) }
+                        focus = nil
+                    }
+                }
+            }
+        #endif
+    }
+
+    var margin: CGFloat {
+        #if os(macOS)
+            30
+        #else
+            20
+        #endif
+    }
+
+    var checklist: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                Text(page.summary).font(.subheadline).foregroundStyle(palette.muted)
+                Spacer()
+                Button {
+                    commitEntry()
+                    let board = page.asBoard()
+                    library.pages.insert(board, at: 0)
+                    library.filter = nil
+                    library.query = ""
+                    library.selected = board.id
+                    library.update(board)
+                } label: {
+                    Label("Copy as board", systemImage: Kind.board.icon).font(.subheadline).foregroundStyle(
+                        palette.accent)
+                }
+            }
+            ProgressView(value: Double(page.done), total: Double(max(1, page.rows.count))).tint(
+                palette.accent)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach($page.rows) { $row in
+                        HStack(spacing: 14) {
+                            Button {
+                                row.checked.toggle()
+                            } label: {
+                                Image(systemName: row.checked ? "checkmark.circle.fill" : "circle").font(
+                                    .system(size: 23)
+                                )
+                                .foregroundStyle(row.checked ? palette.accent : palette.muted)
+                            }.accessibilityLabel(row.checked ? "Reopen" : "Complete")
+                            TextField("Item", text: $row.text).strikethrough(row.checked)
+                                .foregroundStyle(row.checked ? palette.muted : palette.ink)
+                            Button {
+                                let id = row.id
+                                page.rows.removeAll { $0.id == id }
+                            } label: {
+                                Image(systemName: "minus.circle").foregroundStyle(palette.muted).padding(
+                                    5)
+                            }.accessibilityLabel("Remove item")
+                        }.padding(.vertical, 12)
+                        Divider()
+                    }
+                    HStack(spacing: 14) {
+                        Button {
+                            appendItem()
+                            focus = .item
+                        } label: {
+                            Image(systemName: "plus.circle.fill").font(.system(size: 23)).foregroundStyle(
+                                palette.accent)
+                        }.accessibilityLabel("Add item")
+                        TextField("Add an item", text: $draft).onSubmit(appendItem).focused(
+                            $focus, equals: .item
+                        ).submitLabel(.next)
+                    }.padding(.vertical, 14)
+                }.font(.system(size: 17)).textFieldStyle(.plain)
+            }.defaultScrollAnchor(.top)
+        }.padding(.top, 12)
+    }
+
+    func commitEntry() {
+        if let lane = entryLane { appendCard(lane) }
+        if !clean(draft).isEmpty { appendItem() }
+    }
+    func appendItem() {
+        let items = draft.split(whereSeparator: \.isNewline).map { clean(String($0)) }.filter { !$0.isEmpty }
+        page.rows += items.map { Row(text: $0) }
+        draft = ""
+        focus = .item
+    }
+
+    func laneView(_ lane: Lane, index: Int) -> some View {
+        let color: Color = [palette.warm, palette.cool, palette.accent][index % 3]
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                Circle().fill(color).frame(width: 9, height: 9)
+                Text(lane.title).font(.headline).lineLimit(1)
+                Text("\(lane.cards.count)").font(.caption.weight(.medium)).foregroundStyle(color).padding(
+                    .horizontal, 7
+                ).padding(.vertical, 3).background(color.opacity(0.1), in: Capsule())
+                Spacer()
+                Menu {
+                    Button("Rename column") { rename(lane) }
+                    Button("Remove empty column", role: .destructive) {
+                        page.lanes.removeAll { $0.id == lane.id }
+                    }.disabled(!lane.cards.isEmpty || page.lanes.count == 1)
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 25, height: 30)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+                    "Edit column")
+            }.padding(.horizontal, 4)
+            ForEach(lane.cards) { card in
+                HStack(spacing: 5) {
+                    Button {
+                        editing = card
+                    } label: {
+                        Text(card.text).font(.system(size: 16, weight: .medium)).multilineTextAlignment(
+                            .leading
+                        ).lineSpacing(3)
+                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).contentShape(
+                                Rectangle())
+                    }
+                    Menu {
+                        Button("Edit card") { editing = card }
+                        Section("Move to") {
+                            ForEach(page.lanes) { target in
+                                if target.id != lane.id {
+                                    Button(target.title) { page.move(card.id, to: target.id) }
+                                }
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right").foregroundStyle(palette.muted).frame(
+                            width: 25, height: 36)
+                    }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
+                        "Move card")
+                }
+                .padding(13).background(palette.card, in: RoundedRectangle(cornerRadius: 13))
+                .shadow(color: .black.opacity(0.055), radius: 3, y: 2).draggable(
+                    card.id.uuidString)
+            }
+            if entryLane == lane.id {
+                HStack {
+                    TextField("Card title", text: $newCard).textFieldStyle(.plain).focused(
+                        $focus, equals: .card(lane.id)
+                    ).onSubmit { appendCard(lane.id) }
+                    Button {
+                        appendCard(lane.id)
+                    } label: {
+                        Image(systemName: "plus.circle.fill").foregroundStyle(palette.accent).font(.title2)
+                    }
+                }.padding(12).background(palette.card, in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                Button {
+                    add(lane)
+                } label: {
+                    Label("Add card", systemImage: "plus").font(.body.weight(.medium)).foregroundStyle(
+                        palette.muted
+                    ).frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).padding(.leading, 7)
+                        .contentShape(Rectangle())
+                }
+            }
+        }
+        .padding(12).background(color.opacity(0.065), in: RoundedRectangle(cornerRadius: 19))
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first.flatMap(UUID.init(uuidString:)) else { return false }
+            page.move(id, to: lane.id)
+            return true
+        }
+    }
+
+    func rename(_ lane: Lane?) {
+        column = lane?.id
+        name = lane?.title ?? ""
+        naming = true
+    }
+    func add(_ lane: Lane) {
+        if let old = entryLane { appendCard(old) }
+        entryLane = lane.id
+        DispatchQueue.main.async { focus = .card(lane.id) }
+    }
+    func appendCard(_ id: UUID) {
+        guard let i = page.lanes.firstIndex(where: { $0.id == id }), !clean(newCard).isEmpty else { return }
+        page.lanes[i].cards.append(Row(text: clean(newCard)))
+        newCard = ""
+        focus = .card(id)
+    }
+}
+
+func clean(_ text: String) -> String {
+    text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(
+        in: .whitespacesAndNewlines)
+}
+
+struct CardEdit: View {
+    @State var row: Row
+    @Binding var page: Page
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Edit card").font(.title2.bold())
+            TextField("Title", text: $row.text, axis: .vertical).textFieldStyle(.roundedBorder)
+            HStack {
+                Button("Delete", role: .destructive) { commit(remove: true) }
+                Spacer()
+                Button("Cancel") { dismiss() }
+                Button("Save") { commit(remove: false) }.buttonStyle(.borderedProminent).disabled(
+                    clean(row.text).isEmpty)
+            }
+        }.padding(24).frame(minWidth: 300).presentationDetents([.medium])
+    }
+    func commit(remove: Bool) {
+        for index in page.lanes.indices {
+            if let i = page.lanes[index].cards.firstIndex(where: { $0.id == row.id }) {
+                if remove {
+                    page.lanes[index].cards.remove(at: i)
+                } else {
+                    page.lanes[index].cards[i].text = clean(row.text)
+                }
+                break
+            }
+        }
+        dismiss()
+    }
+}

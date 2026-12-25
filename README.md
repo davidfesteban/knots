@@ -1,0 +1,86 @@
+# Knots
+
+A native notebook for iPhone, iPad and Mac. Write Markdown, tick off a list or move cards across a board. Each group lives in one folder or on your own server. You can use Knots entirely offline.
+
+**Source available for private, personal, non-commercial use only.** Read the [license](LICENSE) before using the app or server.
+
+![Knots on Mac showing a travel board in the Water theme](docs/preview/Mac.png)
+
+<p>
+  <img src="docs/preview/groups.png" width="240" alt="iPhone showing two folder groups and four documents">
+  <img src="docs/preview/board.png" width="240" alt="iPhone showing the To do column of a board">
+</p>
+
+## Get started
+
+Open `Knots.xcodeproj` in Xcode and run the Knots scheme on My Mac or an iPhone simulator. Alternatively, double-click [the simulator launcher](scripts/iphone-preview.command) on a Mac with Xcode and an installed iOS runtime. A physical phone needs a signing team and a unique bundle identifier. Put any personal build overrides in the ignored `Local.xcconfig`. Knots targets macOS 14 and iOS 17 or later. The Mac app runs outside the App Sandbox.
+
+Name your default local space and choose **Documents / Knots** or a dedicated folder in Files or Finder. To share notes through iCloud Drive, choose the same folder on each device. Keep it downloaded. Existing Markdown opens in place, so start with a copy when trying the app.
+
+The four optional examples are ordinary files you can edit. **Settings → Groups → Add missing example notes to this folder** restores missing examples without overwriting existing files or bringing back items in Trash.
+
+## Work with your notes
+
+- **Note** opens a Markdown editor. Search matches titles and body text.
+- **List** lets you type a title, press Return, and keep adding items with Return. Tap circles to complete items. **Copy as board** creates an independent board and puts completed items under Done.
+- **Board** starts with To do, Doing and Done. Tap a column label on iPhone or swipe. Tap Add card and press Return. Move a card from its arrows menu or drag it to a visible column. Tap its text to edit. The column menu renames or removes empty columns.
+- On Mac use ⌘N, ⌘L and ⌘B to create notes, lists and boards. Refresh to see changes from another editor. Wait for Unsaved to disappear before closing. A conflict lets you keep the draft as a copy.
+- **Ask AI** sends the current document and your question only when you press Send. Select and copy the reply you want to keep. AI never automatically replaces the note.
+
+## Groups and appearance
+
+Use **Groups → Add** and choose a different folder or a cloud group ID. The house marks the default local space that opens on launch. A checkmark shows where new documents will be saved. All your groups stay in the sidebar. Group names, folder bookmarks, connections and themes are local to each device. Choose Black, White, Water or Beige in Settings.
+
+Use **…** beside any group to rename it, change the default local space or remove the group.
+
+- **Disconnect group** removes the connection on this device and leaves documents intact.
+- **Delete group and contents** requires reviewing document counts and typing the group name. It permanently removes documents including Trash from the underlying storage, affecting other devices. Cloud deletion checks all revisions in one transaction. Folder deletion checks filenames and revisions and leaves the directory itself intact. Unrecognized Markdown blocks folder deletion. Folder deletes run file by file, so an interruption can leave a partial deletion. Keep a backup.
+
+## Trash
+
+Swipe left on an iPhone document, right-click a Mac document, use ⌘⌫ on Mac or select Move to Trash from the editor menu. Undo is available for eight seconds. Open the trash icon next to the group name to restore items later. A folder group moves files into its own `Knots Trash/` directory, created on demand. A cloud group hides deleted items from ordinary lists and MCP tools and keeps them in the database. Trash is retained until manually managed. Restore never replaces an existing file.
+
+### File format
+
+Only ordinary, top-level UTF-8 Markdown files are scanned. No index or metadata files are created in your folder. Newly created filenames include the type, UTC creation time and a random suffix. Changing the first heading changes the displayed title. You can rename a file with Knots closed if you preserve its suffix.
+
+| Suffix | Body after a level-one heading and a blank line |
+| --- | --- |
+| `.md` | Plain Markdown text |
+| `.list.md` | One `- [ ] item` or `- [x] item` per line |
+| `.board.md` | Each column starts with `## Name` followed by one `- Card` per line. Separate columns with a blank line. |
+
+Visual lists and boards use single-line items and LF endings, including a final newline. Other formats remain editable as plain text. File writes use coordination and a content hash. Other editors may skip file coordination. Make independent backups of important work.
+
+### Writing assistant
+
+Open the sliders in the notebook and find **Writing assistant**.
+
+- On Mac, install the current [Codex CLI](https://developers.openai.com/codex/auth/), sign in with ChatGPT and choose **ChatGPT subscription** in Settings and save. Knots looks under `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It invokes an ephemeral read-only session with user configuration, shell tools, apps and web search disabled. This uses the CLI login and plan allowance. Knots never reads login credentials.
+- On iPhone, **Copy for ChatGPT** copies your question and the full document to the local clipboard for two minutes. Open ChatGPT and paste the text yourself.
+- Both platforms support [OpenAI-compatible Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/). Enter the base URL including the provider's API prefix, the exact model ID and an optional inference key. The app adds `/chat/completions`. Choose a provider that accepts system and user messages and returns text. [API billing is separate from ChatGPT](https://help.openai.com/en/articles/8156019). Subscription login through the local CLI is Mac-only.
+- Use HTTPS for remote endpoints. Loopback HTTP works for local development. On iPhone, localhost refers to the phone. Access tokens and inference keys are stored in the device Keychain by address. Paste a replacement to rotate a key. Endpoint addresses must contain no secrets.
+
+### Online library
+
+See [server setup](SERVER.md). Connect each device with the same base URL, group ID and token. Devices write changes to SQLite and check for updates every 15 seconds while active. Refresh manually for an immediate check. The server sees plaintext. Choose a trusted server and devices.
+
+Connecting leaves the local folder untouched. **Copy all Markdown** is an explicit one-time upload. It checks for naming conflicts and skips identical files. An interrupted upload may have copied some files. Reconnect with the same option to retry. New online changes stay in the database. Choosing a folder later reopens local mode.
+
+### Draft limits
+
+No background sync queue, automatic merging, attachments, rich text rendering, nested folder browser or individual Trash purging yet. An online save failure keeps the draft in memory. Retry it before quitting. Use the share menu for one document's Markdown. The full library is loaded in memory, so use a small workspace.
+
+## Verification
+
+Run the following from the repository root on a Mac with Xcode selected. The integration script uses temporary data, a local model fixture and a disposable Docker container. It makes no inference requests to a live provider.
+
+```sh
+Tests/smoke.sh
+Tests/smoke.sh --docker
+(cd server && npm ci --ignore-scripts && npm test)
+xcodebuild -project Knots.xcodeproj -scheme Knots -destination 'platform=macOS' CODE_SIGN_IDENTITY=- build
+xcodebuild -project Knots.xcodeproj -scheme Knots -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+Debug builds accept `--preview` with optional `--board`, `--list` or `--groups` for screenshots in an isolated temporary folder. Use a normal launch for your own notes. The app icon is generated from `scripts/icon.swift`.

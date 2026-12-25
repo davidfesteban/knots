@@ -1,0 +1,201 @@
+import Foundation
+
+@main enum Smoke {
+    @MainActor static func main() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try await testOnboarding(dir)
+        try await testGroups(dir)
+        let folder = Folder(dir)
+        let restored = try Folder.restore(folder.bookmark())
+        precondition(restored.name == folder.name)
+        try await exercise(restored)
+        if let model = ProcessInfo.processInfo.environment["KNOTS_TEST_MODEL"] {
+            let answer = try await Intelligence.ask(
+                prompt: "Shorten", source: "Test document", base: model, model: "test", codex: false)
+            precondition(answer == "Short version")
+            print("Local model fixture passed")
+        }
+        let external = "# My note\n\n## Section\n  - **Rich**\n"
+        let special = Page(file: "different.board.md", content: external)
+        precondition(special.raw && special.source == external)
+        let raw = Page(file: "file.md", content: "Raw text\r\n")
+        precondition(raw.raw && raw.source == "Raw text\r\n")
+        let symlink = dir.appendingPathComponent("link.md")
+        try FileManager.default.createSymbolicLink(
+            at: symlink, withDestinationURL: dir.appendingPathComponent("travel.list.md"))
+        let docs = try await folder.read()
+        precondition(docs.count == 3)
+        print("Local Markdown, board moves, conflict handling and external files passed")
+        if let base = ProcessInfo.processInfo.environment["KNOTS_TEST_BASE"] {
+            let token = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let online = Online(base: try endpoint(base), token: token)
+            try await exercise(online)
+            let lib = Library()
+            try await lib.open(folder)
+            try await lib.open(online, copyFolder: true)
+            precondition(lib.pages.count == 5)
+            let second = Library()
+            try await second.open(online)
+            lib.create(.list)
+            var shopping = lib.current!
+            shopping.title = "Shopping"
+            shopping.rows = [Row(text: "lemons")]
+            lib.update(shopping)
+            await lib.flushAll()
+            precondition(lib.dirty.isEmpty)
+            await second.poll()
+            precondition(second.pages.contains(where: { $0.title == "Shopping" }))
+            let work = Online(base: try endpoint(base), token: token, group: "work")
+            let workDocs = try await work.read()
+            precondition(workDocs.isEmpty)
+            try await exercise(work)
+            let other = Library()
+            try await other.open(work)
+            let item = other.pages.first(where: { $0.id == "travel.list.md" })!
+            await other.discard(item)
+            precondition(other.removed != nil)
+            try await other.loadTrash()
+            precondition(other.trash.count == 1)
+            let main = try await online.read()
+            precondition(main.contains(where: { $0.id == item.id }))
+            try await other.restore(other.trash[0])
+            precondition(other.current?.id == item.id && other.trash.isEmpty)
+            let group = NotebookGroup(name: "Work", address: base, key: "work")
+            let snapshot = try await GroupContents.read(group, from: work)
+            try await work.erase(snapshot)
+            let after = try await work.read()
+            let untouched = try await online.read()
+            precondition(after.isEmpty && main == untouched)
+            print("Swift to Docker sync, folder upload and second device refresh passed")
+        }
+    }
+
+    @MainActor static func testOnboarding(_ root: URL) async throws {
+        let suite = "knots-onboarding-" + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let lib = Library(defaults: prefs)
+        await lib.createLocalHome(name: "Personal", examples: true, root: root)
+        precondition(lib.problem == nil && lib.pages.count == 4)
+        let home = lib.groups[0]
+        var note = lib.current!
+        note.title = "My edited example"
+        lib.update(note)
+        let extra = root.appendingPathComponent("Second")
+        try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: false)
+        try await lib.attach(extra, name: "Travel", makeDefault: false, examples: false)
+        precondition(lib.groups.count == 2 && lib.pages.isEmpty)
+        let travel = lib.groups[1]
+        do {
+            try await lib.attach(extra, name: "Duplicate", makeDefault: false, examples: false)
+            fatalError("Duplicate group")
+        } catch {}
+        await lib.select(home)
+        try await lib.addExamples()
+        precondition(lib.pages.count == 4 && lib.pages.contains(where: { $0.title == note.title }))
+        let restarted = Library(defaults: prefs)
+        await restarted.start()
+        precondition(restarted.activeID == home.id && restarted.pages.count == 4)
+        await restarted.select(travel)
+        restarted.create(.note)
+        var new = restarted.current!
+        new.title = "Trash"
+        restarted.update(new)
+        await restarted.discard(new)
+        let preview = try await restarted.removalPreview(travel)
+        precondition(preview.count == 1 && preview.owned)
+        try await restarted.remove(travel, erase: preview)
+        precondition(restarted.activeID == home.id && restarted.groups.count == 1)
+        let empty = try await Folder(extra).trashContents()
+        precondition(empty.isEmpty)
+        let snapshot = try await restarted.removalPreview(home)
+        try "Private".write(
+            to: root.appendingPathComponent("Knots/unrelated.md"), atomically: true, encoding: .utf8)
+        do {
+            try await restarted.remove(home, erase: snapshot)
+            fatalError("Changed group deleted")
+        } catch {}
+        try await restarted.remove(home)
+        precondition(restarted.home == nil && restarted.shelf == nil)
+        let intact = try await Folder(root.appendingPathComponent("Knots")).read()
+        precondition(intact.count == 5)
+        print("Onboarding, example edits, group removal, detach and preservation passed")
+    }
+
+    @MainActor static func testGroups(_ dir: URL) async throws {
+        let suite = "knots-smoke-" + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let folders = [dir.appendingPathComponent("alpha"), dir.appendingPathComponent("beta")]
+        for url in folders {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            try ("# " + url.lastPathComponent + "\n\nTest").write(
+                to: url.appendingPathComponent("same.md"), atomically: true, encoding: .utf8)
+        }
+        let lib = Library(defaults: prefs)
+        await lib.choose(folders[0], name: "First")
+        await lib.choose(folders[1], name: "Second", makeDefault: true)
+        precondition(lib.problem == nil && lib.groups.count == 2 && lib.current?.title == "beta")
+        await lib.select(lib.groups[0])
+        precondition(lib.current?.title == "alpha")
+        await lib.discard(lib.current!)
+        precondition(lib.pages.isEmpty && lib.removed != nil)
+        let reopened = Library(defaults: prefs)
+        await reopened.start()
+        precondition(reopened.current?.title == "beta")
+        try await reopened.loadTrash()
+        precondition(reopened.trash.isEmpty)
+        await reopened.select(reopened.groups[0])
+        try await reopened.loadTrash()
+        precondition(reopened.trash.count == 1 && reopened.pages.isEmpty)
+        let original = folders[0].appendingPathComponent("same.md")
+        try "Later".write(to: original, atomically: true, encoding: .utf8)
+        do {
+            try await reopened.restore(reopened.trash[0])
+            fatalError("Restore overwrote a file")
+        } catch {}
+        try FileManager.default.removeItem(at: original)
+        try await reopened.restore(reopened.trash[0])
+        precondition(reopened.current?.title == "alpha")
+        try "Concurrent change".write(to: original, atomically: true, encoding: .utf8)
+        await reopened.discard(reopened.current!)
+        precondition(reopened.problem != nil && reopened.pages.count == 1)
+        let text = try String(contentsOf: original, encoding: .utf8)
+        precondition(text == "Concurrent change")
+        print("Group default, duplicate names, trash after relaunch and conflicting edits passed")
+    }
+
+    static func exercise(_ shelf: Shelf) async throws {
+        var list = Page(.list, title: "旅行 🗺")
+        list.id = "travel.list.md"
+        list.rows = [Row(text: "train", checked: true), Row(text: "hotel")]
+        let converted = list.asBoard()
+        precondition(
+            converted.lanes[2].cards.first?.text == "train" && converted.lanes[0].cards.first?.text == "hotel"
+        )
+        var note = Page(.note, title: "Weekend")
+        note.text = "A paragraph\n\n- more text\n"
+        var board = Page(.board, title: "Road trip")
+        let card = Row(text: "Lagos")
+        board.lanes[0].cards.append(card)
+        board.move(card.id, to: board.lanes[1].id)
+        for page in [board, note, list] {
+            let saved = try await shelf.save(id: page.id, content: page.source, previous: nil)
+            let data = try await shelf.read()
+            let record = data.first { $0.id == page.id }!
+            let decoded = Page(file: record.id, content: record.content)
+            precondition(!decoded.raw && decoded.kind == page.kind && decoded.source == page.source)
+            if page.kind == .board { precondition(decoded.lanes[1].cards.first?.text == "Lagos") }
+            if page.kind == .list { precondition(decoded.done == 1) }
+            let changed = page.source.replacingOccurrences(of: "# " + page.title, with: "# Changed")
+            _ = try await shelf.save(id: page.id, content: changed, previous: saved.revision)
+            do {
+                _ = try await shelf.save(id: page.id, content: "wrong", previous: saved.revision)
+                fatalError("Stale revision accepted")
+            } catch Issue.message(let message) { precondition(message == conflict.localizedDescription) }
+        }
+    }
+}

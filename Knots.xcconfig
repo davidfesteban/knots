@@ -1,0 +1,24 @@
+PRODUCT_NAME = Knots
+PRODUCT_BUNDLE_IDENTIFIER = io.github.davidfesteban.knots
+MARKETING_VERSION = 0.3.0
+CURRENT_PROJECT_VERSION = 3
+SWIFT_VERSION = 5.0
+MACOSX_DEPLOYMENT_TARGET = 14.0
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+SUPPORTED_PLATFORMS = macosx iphoneos iphonesimulator
+SDKROOT = auto
+TARGETED_DEVICE_FAMILY = 1,2
+CODE_SIGN_STYLE = Automatic
+GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.productivity
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_NSLocalNetworkUsageDescription = Connect to your chosen Knots server or AI endpoint.
+INFOPLIST_FILE[sdk=iphone*] = iOS-Info.plist
+ENABLE_HARDENED_RUNTIME = YES
+ALWAYS_SEARCH_USER_PATHS = NO
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+
+#include? "Local.xcconfig"
