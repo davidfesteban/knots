@@ -1,12 +1,13 @@
-import SwiftUI
+import Combine
+import Foundation
 
 @MainActor final class Library: ObservableObject {
-    @Published var pages: [Page] = []
+    @Published private(set) var pages: [Page] = []
     @Published var selected: String?
-    @Published var shelf: Shelf?
+    @Published private(set) var shelf: Shelf?
     @Published var problem: String?
-    @Published var dirty = Set<String>()
-    @Published var busy = false
+    @Published private(set) var dirty = Set<String>()
+    @Published private(set) var busy = false
     @Published var filter: Kind?
     @Published var query = ""
     @Published var editorOpen = false
@@ -23,31 +24,23 @@ import SwiftUI
     }
     var current: Page? { pages.first { $0.id == selected } }
 
-    private let defaults: UserDefaults
+    private let store: GroupStore
     @Published private(set) var groups: [NotebookGroup] = []
     @Published private(set) var activeID: UUID?
     @Published private(set) var defaultID: UUID?
-    @Published var removed: Record?
-    @Published var trash: [Record] = []
+    @Published private(set) var removed: Record?
+    @Published private(set) var trash: [Record] = []
     var active: NotebookGroup? { groups.first { $0.id == activeID } }
-    private var workspace = UUID() { didSet { edits.removeAll() } }
-    private struct Edit {
-        let before: Page
-        var after: String
-        var time: TimeInterval
-        let typing: Bool
-    }
-    private var edits: [Edit] = []
-    func canUndo(_ page: Page) -> Bool {
-        edits.last(where: { $0.before.id == page.id })?.after == page.source
-    }
+    private var workspace = UUID()
+    private var history = EditHistory()
+
+    func canUndo(_ page: Page) -> Bool { history.canUndo(page) }
+
     func undoEdit(_ id: String) {
-        guard !busy, let page = current, page.id == id, canUndo(page),
-            let i = edits.lastIndex(where: { $0.before.id == id })
-        else { return }
-        let old = edits.remove(at: i).before
-        update(old, record: false)
+        guard !busy, let page = current, page.id == id, let previous = history.undo(page) else { return }
+        replace(previous, recording: false)
     }
+
     func applyEdit(_ source: String, original: Page, group: UUID?) throws {
         guard !busy, group == activeID, let page = current, page.id == original.id,
             page.source.utf8.elementsEqual(original.source.utf8)
@@ -66,44 +59,34 @@ import SwiftUI
     private var undoTimer: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        if let data = defaults.data(forKey: "groups.v1") {
-            groups = (try? NotebookGroup.folders(from: data)) ?? []
-        } else {
-            if let data = defaults.data(forKey: "folder") {
-                groups.append(
-                    NotebookGroup(name: (try? Folder.restore(data).name) ?? "My folder", bookmark: data))
-            }
+        store = GroupStore(defaults: defaults)
+        do {
+            groups = try store.load()
+            defaultID = store.defaultID(in: groups)
+        } catch {
+            problem = "Could not read the saved folder list. Your Markdown files are unchanged."
         }
-        defaultID =
-            groups.first(where: {
-                $0.bookmark != nil && $0.id.uuidString == defaults.string(forKey: "defaultGroup")
-            })?.id
-            ?? groups.first(where: { $0.bookmark != nil })?.id
     }
 
     private func remember() {
-        defaults.set(try? JSONEncoder().encode(groups), forKey: "groups.v1")
-        defaults.set(defaultID?.uuidString, forKey: "defaultGroup")
-    }
-    var home: NotebookGroup? {
-        groups.first { $0.id == defaultID && $0.bookmark != nil }
+        do { try store.save(groups, defaultID: defaultID) } catch { problem = error.localizedDescription }
     }
 
+    var home: NotebookGroup? { groups.first { $0.id == defaultID } }
+
+    // MARK: - Folder selection
+
     func setDefault(_ id: UUID) {
-        guard groups.contains(where: { $0.id == id && $0.bookmark != nil }) else { return }
+        guard groups.contains(where: { $0.id == id }) else { return }
         defaultID = id
         remember()
     }
 
-    func rename(_ id: UUID, to title: String) {
-        guard let index = groups.firstIndex(where: { $0.id == id }),
-            !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            !groups.contains(where: {
-                $0.id != id && $0.name.localizedCaseInsensitiveCompare(title) == .orderedSame
-            })
-        else { return }
-        groups[index].name = title
+    func rename(_ id: UUID, to title: String) throws {
+        guard let index = groups.firstIndex(where: { $0.id == id }) else {
+            throw Issue.message("This group changed. Try again.")
+        }
+        groups[index].name = try validatedName(title, excluding: id)
         remember()
     }
 
@@ -114,15 +97,10 @@ import SwiftUI
 
     func select(_ group: NotebookGroup) async {
         guard groups.contains(group) else { return }
-        guard home != nil || group.bookmark != nil else {
-            problem = "Choose a default local space first."
-            return
-        }
         do {
             try await flushBeforeSwitch()
-            let source = try group.shelf()
-            try await open(source)
-            activeID = group.id
+            let source = try group.folder()
+            try await open(source, groupID: group.id)
             if let i = groups.firstIndex(where: { $0.id == group.id }),
                 let data = try? source.bookmark()
             {
@@ -141,28 +119,20 @@ import SwiftUI
         }
     }
 
-    func createLocalHome(name: String, examples: Bool, root: URL? = nil) async {
-        do {
-            let docs =
-                try root
-                ?? FileManager.default.url(
-                    for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            let folder = docs.appendingPathComponent("Knots", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try await attach(folder, name: name, makeDefault: true, examples: examples)
-        } catch { problem = error.localizedDescription }
-    }
-
     func choose(_ url: URL, name: String = "", makeDefault: Bool = false, examples: Bool = false) async {
         do { try await attach(url, name: name, makeDefault: makeDefault, examples: examples) } catch {
             problem = error.localizedDescription
         }
     }
 
-    private func checkName(_ name: String) throws {
+    private func validatedName(_ title: String, excluding id: UUID? = nil) throws -> String {
+        let name = title.singleLine
         guard !name.isEmpty,
-            !groups.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame })
+            !groups.contains(where: {
+                $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+            })
         else { throw Issue.message("Give this group a unique name.") }
+        return name
     }
 
     func attach(_ url: URL, name: String, makeDefault: Bool, examples: Bool) async throws {
@@ -171,7 +141,7 @@ import SwiftUI
         let data = try folder.bookmark()
         let canonical = url.resolvingSymlinksInPath().standardizedFileURL.path
         for existing in groups {
-            guard let bookmark = existing.bookmark, let saved = try? Folder.restore(bookmark) else {
+            guard let saved = try? existing.folder() else {
                 continue
             }
             if saved.url.resolvingSymlinksInPath().standardizedFileURL.path == canonical {
@@ -179,23 +149,17 @@ import SwiftUI
                     "That folder is already linked to “\(existing.name)”. Open it from Groups.")
             }
         }
-        let label = name.isEmpty ? folder.name : name
-        try checkName(label)
+        let label = try validatedName(name.isEmpty ? folder.name : name)
         let group = NotebookGroup(name: label, bookmark: data)
-        try await open(folder, examples: examples)
-        register(group, defaulting: makeDefault)
-    }
-
-    private func register(_ group: NotebookGroup, defaulting: Bool) {
+        try await open(folder, groupID: group.id, examples: examples)
         groups.append(group)
-        activeID = group.id
-        if group.bookmark != nil && (defaulting || home == nil) { defaultID = group.id }
+        if makeDefault || home == nil { defaultID = group.id }
         remember()
     }
 
     func removalPreview(_ group: NotebookGroup) async throws -> GroupContents {
         try await flushBeforeSwitch()
-        return try await GroupContents.read(group, from: group.shelf())
+        return try await GroupContents.read(group, from: group.folder())
     }
 
     func remove(_ group: NotebookGroup, erase contents: GroupContents? = nil) async throws {
@@ -205,7 +169,7 @@ import SwiftUI
             guard contents.group == group else { throw Issue.message("Check the group before deleting.") }
             busy = true
             defer { busy = false }
-            let storage = try group.shelf()
+            let storage = try group.folder()
             do {
                 try await storage.erase(contents)
             } catch {
@@ -214,27 +178,21 @@ import SwiftUI
             }
         }
         groups.removeAll { $0.id == group.id }
-        if group.id == defaultID { defaultID = groups.first(where: { $0.bookmark != nil })?.id }
+        if group.id == defaultID { defaultID = groups.first?.id }
         remember()
         if activeID == group.id || home == nil {
-            workspace = UUID()
-            activeID = nil
-            selected = nil
-            shelf = nil
-            pages = []
-            trash = []
-            removed = nil
-            revisions = [:]
-            editorOpen = false
+            resetWorkspace()
             if let home { await select(home) }
         }
     }
 
     func addExamples() async throws {
-        guard let folder = shelf as? Folder else { throw Issue.message("Choose a local group first.") }
+        guard let folder = shelf else { throw Issue.message("Choose a local group first.") }
         try await flushBeforeSwitch()
-        try await open(folder, examples: true)
+        try await open(folder, groupID: activeID, examples: true)
     }
+
+    // MARK: - Trash
 
     func discard(_ page: Page) async {
         guard !busy, pages.contains(where: { $0.id == page.id }) else { return }
@@ -252,13 +210,13 @@ import SwiftUI
                 item = Record(
                     id: id, content: latest.source, revision: "", modified: Date().timeIntervalSince1970)
             }
-            edits.removeAll { $0.before.id == id }
+            history.discard(id)
             trash.insert(item, at: 0)
             removed = item
             undoTimer?.cancel()
-            undoTimer = Task {
+            undoTimer = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
-                removed = nil
+                self?.removed = nil
             }
             timers.removeValue(forKey: id)?.cancel()
             revisions.removeValue(forKey: id)
@@ -301,48 +259,60 @@ import SwiftUI
         selected = saved.id
     }
 
-    func open(_ source: Shelf, examples: Bool = false) async throws {
+    // MARK: - Loading and external changes
+
+    private func resetWorkspace() {
+        workspace = UUID()
+        history = EditHistory()
+        undoTimer?.cancel()
+        for timer in timers.values { timer.cancel() }
+        timers.removeAll()
+        activeID = nil
+        shelf = nil
+        selected = nil
+        editorOpen = false
+        removed = nil
+        trash = []
+        pages = []
+        revisions = [:]
+        filter = nil
+        query = ""
+    }
+
+    func open(_ source: Shelf, groupID: UUID? = nil, examples: Bool = false) async throws {
         guard !busy, dirty.isEmpty else {
             throw Issue.message("Finish saving changes before switching workspaces.")
         }
         busy = true
         defer { busy = false }
         var records = try await source.read()
-        if examples, source is Folder {
+        if examples {
             let trash = try await source.trashContents()
-            for (index, page) in Self.examples().enumerated() {
+            for (index, page) in Page.examples().enumerated() {
                 let id = "Knots Example " + String(index + 1) + page.kind.suffix
                 if !(records + trash).contains(where: { $0.id == id }) {
                     records.append(try await source.save(id: id, content: page.source, previous: nil))
                 }
             }
         }
-        workspace = UUID()
-        timers.values.forEach { $0.cancel() }
-        timers = [:]
-        selected = nil
-        editorOpen = false
-        removed = nil
-        trash = []
-        apply(records)
+        // A failed read must leave the current folder and selection intact.
+        resetWorkspace()
         shelf = source
-        filter = nil
-        query = ""
+        activeID = groupID
+        apply(records)
     }
 
     private func apply(_ records: [Record]) {
-        let old = pages
+        let old = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0) })
         let incoming = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.revision) })
-        edits.removeAll { revisions[$0.before.id] != incoming[$0.before.id] }
+        history.discardChanged(from: revisions, to: incoming)
         pages = records.map { item in
-            if let prior = old.first(where: { $0.id == item.id }),
-                prior.source.utf8.elementsEqual(item.content.utf8)
-            {
+            if let prior = old[item.id], revisions[item.id] == item.revision {
                 return prior
             }
             return Page(file: item.id, content: item.content)
         }
-        revisions = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.revision) })
+        revisions = incoming
         if current == nil {
             selected = pages.first?.id
             editorOpen = false
@@ -379,12 +349,25 @@ import SwiftUI
         } catch { problem = error.localizedDescription }
     }
 
+    // MARK: - Editing and autosave
+
     func create(_ kind: Kind) {
         let page = Page(kind)
         pages.removeAll {
             revisions[$0.id] == nil && !dirty.contains($0.id) && $0.title.isEmpty
                 && $0.source == Page($0.kind).source
         }
+        insert(page)
+    }
+
+    func copyAsBoard() {
+        guard !busy, let list = current, list.kind == .list else { return }
+        let board = list.asBoard()
+        insert(board)
+        scheduleSave(board.id)
+    }
+
+    private func insert(_ page: Page) {
         pages.insert(page, at: 0)
         query = ""
         filter = nil
@@ -392,32 +375,29 @@ import SwiftUI
         editorOpen = true
     }
 
-    func update(_ page: Page, record: Bool = true, isolated: Bool = false) {
+    func update(_ page: Page, isolated: Bool = false) {
+        replace(page, recording: true, isolated: isolated)
+    }
+
+    private func replace(_ page: Page, recording: Bool, isolated: Bool = false) {
         guard let i = pages.firstIndex(where: { $0.id == page.id }) else { return }
-        let previous = pages[i]
-        if record, previous.source != page.source {
-            let now = ProcessInfo.processInfo.systemUptime
-            let change = abs(previous.source.utf16.count - page.source.utf16.count)
-            let typing = !isolated && page.kind == .note && change == 1
-            if typing, let last = edits.last, last.typing, last.before.id == page.id,
-                last.after == previous.source,
-                now - last.time < 0.7, (previous.title == page.title) == (last.before.title == previous.title)
-            {
-                edits[edits.count - 1].after = page.source
-                edits[edits.count - 1].time = now
-            } else {
-                edits.append(Edit(before: previous, after: page.source, time: now, typing: typing))
-                if edits.count > 40 { edits.removeFirst() }
-            }
+        if recording {
+            history.record(
+                from: pages[i], to: page, isolated: isolated, at: ProcessInfo.processInfo.systemUptime)
         }
         pages[i] = page
+        scheduleSave(page.id)
+    }
+
+    private func scheduleSave(_ id: String) {
         guard shelf != nil else { return }
-        dirty.insert(page.id)
-        timers[page.id]?.cancel()
-        timers[page.id] = Task {
+        dirty.insert(id)
+        timers[id]?.cancel()
+        timers[id] = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            timers[page.id] = nil
-            await flush(page.id)
+            guard let self else { return }
+            self.timers[id] = nil
+            await self.flush(id)
         }
     }
 
@@ -450,35 +430,12 @@ import SwiftUI
         }
         let original = page.id
         dirty.remove(original)
+        history.discard(original)
+        timers.removeValue(forKey: original)?.cancel()
         pages.removeAll { $0.id == original }
         page.id = Page(page.kind).id
         if !page.raw { page.title += " (copy)" }
-        pages.insert(page, at: 0)
-        selected = page.id
-        update(page)
-    }
-
-    static func examples() -> [Page] {
-        var trip = Page(.board, title: "A week in Lisbon")
-        trip.lanes = [
-            Lane(
-                title: "To do",
-                cards: ["Book the night train", "Find a tile workshop", "Reserve a table at Prado"].map {
-                    Row(text: $0)
-                }),
-            Lane(
-                title: "Doing",
-                cards: ["Map the Alfama walk", "Pick a beach for Friday"].map { Row(text: $0) }),
-            Lane(title: "Done", cards: ["Confirm the apartment", "Save offline maps"].map { Row(text: $0) }),
-        ]
-        var list = Page(.list, title: "Saturday market")
-        list.rows = ["Sourdough", "Lemons", "Fresh basil", "Olive oil", "Blood oranges", "Sea salt"]
-            .enumerated().map { Row(text: $0.element, checked: $0.offset < 2) }
-        var note = Page(.note, title: "The quiet hour")
-        note.text =
-            "A little space before the day begins.\n\nCoffee on the balcony, a page in the sketchbook, and no notifications before nine."
-        var bikes = Page(.note, title: "Bike routes")
-        bikes.text = "Along the river to the old mill.\n\nTake the ferry back before sunset."
-        return [trip, list, note, bikes]
+        insert(page)
+        scheduleSave(page.id)
     }
 }

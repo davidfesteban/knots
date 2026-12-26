@@ -28,7 +28,7 @@ struct GroupBar: View {
                                     if !current { Task { await library.select(group) } }
                                 } label: {
                                     HStack {
-                                        Image(systemName: theme == .retro ? "folder.fill" : group.icon).frame(
+                                        Image(systemName: theme == .retro ? "folder.fill" : "folder").frame(
                                             width: 20
                                         )
                                         .foregroundStyle(

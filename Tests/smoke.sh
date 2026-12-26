@@ -8,7 +8,8 @@ cleanup() {
   rm -rf "$temp"
 }
 trap cleanup EXIT
-swiftc Knots/Prose.swift Knots/NotePart.swift Knots/Sheet.swift Knots/Document.swift Knots/Storage.swift Knots/Intelligence.swift Knots/Library.swift Tests/Smoke.swift -o "$temp/check"
+swiftc Knots/Documents/*.swift Knots/Library/{EditHistory,Folder,GroupStore,Library}.swift \
+  Knots/Integrations/{SushiClient,WritingService}.swift Tests/Smoke.swift -o "$temp/check"
 node Tests/model.mjs "$temp/model" &
 mock=$!
 for i in {1..100}; do

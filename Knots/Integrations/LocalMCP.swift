@@ -81,8 +81,8 @@
                 let settings = defaults.persistentDomain(forName: domain),
                 settings[enabledKey] as? Bool == true
             else { throw Issue.message("Local MCP is off. Enable it in Knots settings on this Mac.") }
-            guard let data = settings["groups.v1"] as? Data else { return [] }
-            return try NotebookGroup.folders(from: data)
+            guard let data = settings[GroupStore.groupsKey] as? Data else { return [] }
+            return try GroupStore.decode(data)
         }
 
         private static func info(_ item: Record, includeBody: Bool = false) -> Object {
@@ -103,7 +103,7 @@
             if name == "list_groups" { return linked.map { ["group": $0.id.uuidString, "name": $0.name] } }
             guard let group = linked.first(where: { $0.id.uuidString == args["group"] as? String })
             else { throw Issue.message("Unknown group. Call list_groups first.") }
-            let folder = try group.shelf()
+            let folder = try group.folder()
             let trash = name == "restore_document" || (args["trash"] as? Bool == true)
             let content = args["markdown"] as? String ?? ""
             func save(_ id: String, kind: Kind, previous: String?) async throws -> Object {

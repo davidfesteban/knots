@@ -2,7 +2,6 @@ import CryptoKit
 import Foundation
 
 protocol Shelf {
-    var name: String { get }
     func read() async throws -> [Record]
     func trashContents() async throws -> [Record]
     func setTrash(id: String, previous: String, trash: Bool) async throws -> Record
@@ -37,9 +36,7 @@ final class Folder: Shelf {
         var stale = false
         let url = try URL(
             resolvingBookmarkData: data, options: openOptions, relativeTo: nil, bookmarkDataIsStale: &stale)
-        let folder = Folder(url)
-
-        return folder
+        return Folder(url)
     }
 
     private func record(_ file: URL) throws -> Record {
@@ -167,30 +164,6 @@ final class Folder: Shelf {
     }
 }
 
-final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
-    ) { completionHandler(nil) }
-}
-
-struct NotebookGroup: Identifiable, Codable, Equatable {
-    var id = UUID()
-    var name: String
-    var bookmark: Data?
-    var icon: String { "folder" }
-    var detail: String { "Folder" }
-    func shelf() throws -> Folder {
-        guard let bookmark else { throw Issue.message("Missing folder bookmark.") }
-        return try Folder.restore(bookmark)
-    }
-
-    static func folders(from data: Data) throws -> [NotebookGroup] {
-        try JSONDecoder().decode([NotebookGroup].self, from: data).filter { $0.bookmark != nil }
-    }
-}
-
 struct GroupContents {
     let group: NotebookGroup
     let live: [Record]
@@ -246,14 +219,5 @@ extension Folder {
                 try result.get()
             }
         }
-    }
-}
-
-extension NotebookGroup {
-    var location: String {
-        if let bookmark {
-            return (try? Folder.restore(bookmark).url.path(percentEncoded: false)) ?? "Folder unavailable"
-        }
-        return detail
     }
 }

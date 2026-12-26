@@ -1,0 +1,99 @@
+# Using Knots
+
+Name your first space and choose **Select folder or iCloud Drive**. Use a dedicated folder. Knots edits existing Markdown in place, so try a copy first. To sync, select the same iCloud Drive folder on each device and keep it downloaded for offline use.
+
+[Writing](#writing) · [Groups](#groups) · [Trash](#trash) · [File format](#file-format) · [Writing assistant](#writing-assistant) · [Local MCP](#local-mcp-on-mac)
+
+## Notes, lists and boards
+
+| Create | Mac shortcut | Try this |
+| --- | --- | --- |
+| Note | ⌘N | Start typing. Search the group by title or body text. |
+| List | ⌘L | Press Return to add each item. Tap a circle to complete it. **Copy as board** creates an independent board with completed items in Done. |
+| Board | ⌘B | Swipe between columns on iPhone. Use the arrows menu to move a card or drag it to a visible column. Tap its text to edit. Rename or remove empty columns from the column menu. |
+
+<p>
+  <img src="preview/groups.png" width="216" alt="Two folder groups on iPhone">
+  <img src="preview/board.png" width="216" alt="The To do column of a board on iPhone">
+</p>
+
+Knots saves after a short pause. A dot beside Undo indicates a pending save. If another editor changed the file, save your draft as a copy before refreshing.
+
+**Undo** reverses changes to the current document, including formatting and applied AI edits. Short bursts of typing count as one edit. Knots keeps the most recent 40 edits across the current group in memory until you switch groups or quit.
+
+## Writing
+
+Use **Aa** to choose Heading, Subheading or Body. Select text and tap **B** for bold. The editor displays the formatting and keeps the Markdown in the file.
+
+<p>
+  <img src="preview/tools.png" width="216" alt="The formatting controls">
+  <img src="preview/plot.png" width="216" alt="A chart linked to a table">
+  <img src="preview/visuals.png" width="216" alt="A highlighted Swift code block">
+</p>
+
+Tap **+** to insert a block at the cursor.
+
+- **Table** supports 26 columns and 200 data rows. Try `=B1/12` or `=SUM(B1:B3)`. Arithmetic, parentheses, AVG, AVERAGE, MIN and MAX work too. Leave a cell to see the result. Select it to edit. Invalid expressions, circular references and division by zero show `#ERR`.
+- **Chart** uses the first column of a table in this note for labels. Choose a numeric column and a bar or line chart. Table edits update the chart.
+- **Code** highlights Swift, Python, JavaScript, JSON, SQL and Bash without executing anything.
+
+## Groups
+
+Choose **Groups → Add** to link a different folder. The house marks the group that opens on launch. The checkmark shows where new documents go. Use **…** beside a group to rename it or change the default.
+
+**Settings → Groups → Add missing example notes to this folder** restores missing examples. It skips existing files and items in Trash.
+
+Group names, bookmarks and themes are specific to each device. In Settings choose Black (default), White, Water or Retro 98. Older Beige selections switch to Retro 98 automatically.
+
+<details>
+<summary>See Retro 98 on Mac</summary>
+
+![Retro 98 board on Mac](preview/Retro98.png)
+
+</details>
+
+## Trash
+
+Swipe left on iPhone, right-click or press ⌘⌫ on Mac, or choose **Move to Trash** from the editor menu. Undo is available for eight seconds. Later, open the trash icon by the group name to restore a file. Items stay in `Knots Trash/` until manually removed. Restore never replaces an existing file.
+
+### Removing a group
+
+**Disconnect group** removes the link on this device and keeps every file.
+
+**Delete group and contents** permanently erases the group's documents and Trash, including synced copies. Back up first. Review the counts and type the group name to confirm. Knots checks filenames and revisions and refuses deletion when it finds unrecognized Markdown. Deletion runs file by file, so an interruption can leave a partial deletion. The folder itself remains.
+
+## File format
+
+Knots reads top-level UTF-8 Markdown files and creates no separate index. New filenames include a UTC timestamp and a random suffix. Edit the first heading to change the title. To rename a file, close Knots and preserve the suffix.
+
+| Suffix | Body after a level-one heading and a blank line |
+| --- | --- |
+| `.md` | Markdown text |
+| `.list.md` | One `- [ ] item` or `- [x] item` per line |
+| `.board.md` | A `## Name` heading followed by `- Card` lines per column. Separate columns with a blank line. |
+
+Visual lists and boards require single-line entries and LF endings, including a final newline. Other formats open as plain text. Tables use pipe syntax. Charts use a `knots-chart` fence. Keep block IDs in HTML comments and preserve surrounding whitespace. Legacy diagrams remain readable and retain their original Markdown.
+
+Knots coordinates writes and checks content revisions. Other editors may skip coordination. Keep independent backups.
+
+## Writing assistant
+
+Choose **Edit with AI** in the document menu. Apple Intelligence requires a compatible device with the feature enabled on macOS, iOS or iPadOS 26 or later. Mac users can also run Sushi at `http://127.0.0.1:12345/v1`. The chosen model receives the entire open document and your request. Review the proposed Markdown and apply or discard it.
+
+## Local MCP on Mac
+
+**Enabling MCP allows any process running as you to read and change every linked folder**, including future groups, even with the window closed. Agent edits bypass the review screen. An external agent may send documents to its model provider.
+
+1. Put Knots in its permanent location and link your folders.
+2. Open **Settings → Local MCP**, enable the switch and choose **Copy agent instructions**.
+3. Paste into a trusted agent on the same Mac. Restart the client if needed and ask it to list groups. Copy the instructions again if you move Knots.
+
+The agent runs Knots with `--mcp` over standard input and output. There is no network listener or mobile server. The switch defaults to off. Disabling it blocks subsequent requests.
+
+| Task | Tools |
+| --- | --- |
+| Find a document | `list_groups`, then `list_documents` with a group ID and optional search query |
+| Read or create | `read_document` returns Markdown and its revision. `create_document` adds a note, list or board. |
+| Change or recover | Pass the current revision to `update_document`, `delete_document` or `restore_document`. Delete moves the file to Trash. List or read with `trash: true` to recover an item. |
+
+Knots checks for changes while active. Refresh the group to see agent edits immediately.

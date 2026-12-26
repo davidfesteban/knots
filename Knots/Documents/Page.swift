@@ -139,3 +139,10 @@ enum Issue: LocalizedError {
         }
     }
 }
+
+extension String {
+    var singleLine: String {
+        split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(
+            in: .whitespacesAndNewlines)
+    }
+}

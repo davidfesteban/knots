@@ -6,6 +6,8 @@ import Foundation
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }
         try await testOnboarding(dir)
+        try await testExistingLibrary(dir)
+        testUndoBoundaries()
         try await testWriting(dir)
         try await testProseAndUndo(dir)
         try await testGroups(dir)
@@ -14,10 +16,18 @@ import Foundation
         precondition(restored.name == folder.name)
         try await exercise(restored)
         if let model = ProcessInfo.processInfo.environment["KNOTS_TEST_MODEL"] {
-            let answer = try await Intelligence.ask(
-                prompt: "Shorten", source: "Test document", base: model, model: "test")
+            let client = SushiClient(port: UInt16(model)!)
+            let models = try await client.models()
+            precondition(models == ["test", "cold"])
+            let service = WritingService(sushi: client)
+            let answer = try await service.generate(
+                "Shorten", document: "Test document", provider: .sushi, model: "test")
             precondition(answer == "Short version")
-            print("Local model fixture passed")
+            do {
+                _ = try await client.ask(prompt: "Shorten", source: "Test document", model: "redirect")
+                fatalError("Followed a redirect")
+            } catch Issue.message(let message) { precondition(message.contains("307")) }
+            print("Local model discovery, editing and redirect refusal passed")
         }
         let external = "# My note\n\n## Section\n  - **Rich**\n"
         let special = Page(file: "different.board.md", content: external)
@@ -37,7 +47,9 @@ import Foundation
         let prefs = UserDefaults(suiteName: suite)!
         defer { prefs.removePersistentDomain(forName: suite) }
         let lib = Library(defaults: prefs)
-        await lib.createLocalHome(name: "Personal", examples: true, root: root)
+        let personal = root.appendingPathComponent("Knots", isDirectory: true)
+        try FileManager.default.createDirectory(at: personal, withIntermediateDirectories: true)
+        await lib.choose(personal, name: "Personal", makeDefault: true, examples: true)
         precondition(lib.problem == nil && lib.pages.count == 4)
         let home = lib.groups[0]
         var note = lib.current!
@@ -47,17 +59,26 @@ import Foundation
         try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: false)
         try await lib.attach(extra, name: "Travel", makeDefault: false, examples: false)
         precondition(lib.groups.count == 2 && lib.pages.isEmpty)
+        let second = lib.groups[1]
+        do {
+            try lib.rename(second.id, to: " personal ")
+            fatalError("Renamed to a duplicate group")
+        } catch { precondition(lib.groups[1] == second) }
+        try lib.rename(second.id, to: " Work ")
         let travel = lib.groups[1]
+        precondition(travel.name == "Work")
         do {
             try await lib.attach(extra, name: "Duplicate", makeDefault: false, examples: false)
             fatalError("Duplicate group")
         } catch {}
         await lib.select(home)
         try await lib.addExamples()
+        precondition(lib.activeID == home.id)
         precondition(lib.pages.count == 4 && lib.pages.contains(where: { $0.title == note.title }))
         let restarted = Library(defaults: prefs)
         await restarted.start()
         precondition(restarted.activeID == home.id && restarted.pages.count == 4)
+        precondition(restarted.groups[1].name == "Work")
         await restarted.select(travel)
         restarted.create(.note)
         var new = restarted.current!
@@ -82,6 +103,65 @@ import Foundation
         let intact = try await Folder(root.appendingPathComponent("Knots")).read()
         precondition(intact.count == 5)
         print("Onboarding, example edits, group removal, detach and preservation passed")
+    }
+
+    @MainActor static func testExistingLibrary(_ root: URL) async throws {
+        let suite = "knots-migration-" + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let url = root.appendingPathComponent("Existing", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        let bookmark = try Folder(url).bookmark()
+        prefs.set(bookmark, forKey: "folder")
+        let legacy = Library(defaults: prefs)
+        await legacy.start()
+        precondition(legacy.active?.name == "Existing")
+        let id = UUID()
+        let retired = UUID()
+        let data = try JSONSerialization.data(withJSONObject: [
+            ["id": retired.uuidString, "name": "Former server"],
+            ["id": id.uuidString, "name": "Local", "bookmark": bookmark.base64EncodedString()],
+        ])
+        prefs.set(data, forKey: "groups.v1")
+        prefs.set(retired.uuidString, forKey: "defaultGroup")
+        let library = Library(defaults: prefs)
+        await library.start()
+        precondition(library.groups.count == 1 && library.activeID == id && library.defaultID == id)
+        library.create(.list)
+        var list = library.current!
+        list.title = "Trip"
+        list.rows = [Row(text: "Train", checked: true), Row(text: "Hotel")]
+        library.update(list)
+        library.copyAsBoard()
+        let board = library.current!
+        precondition(board.kind == .board && board.lanes[2].cards.first?.text == "Train")
+        list.rows[1].text = "Changed after copying"
+        library.update(list)
+        await library.flushAll()
+        let reopened = Library(defaults: prefs)
+        await reopened.start()
+        precondition(reopened.pages.count == 2 && reopened.activeID == id)
+        precondition(reopened.pages.first { $0.id == board.id }?.lanes.first?.cards.first?.text == "Hotel")
+        precondition(reopened.pages.first { $0.id == list.id }?.source == list.source)
+        print("Older bookmarks, folder selection and independent board copies passed")
+    }
+
+    static func testUndoBoundaries() {
+        var history = EditHistory()
+        var page = Page(.note, title: "Test")
+        for index in 0..<42 {
+            let previous = page
+            page.text.append("x")
+            history.record(from: previous, to: page, isolated: false, at: Double(index))
+        }
+        let other = Page(.note, title: "Second")
+        var changed = other
+        changed.text = "Edited"
+        history.record(from: other, to: changed, isolated: true, at: 43)
+        for _ in 0..<39 { page = history.undo(page)! }
+        precondition(page.text == "xxx" && !history.canUndo(page))
+        precondition(history.undo(changed)?.source == other.source)
+        print("Undo limit, typing intervals and independent documents passed")
     }
 
     @MainActor static func testGroups(_ dir: URL) async throws {

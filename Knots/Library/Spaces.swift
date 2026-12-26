@@ -17,7 +17,9 @@ struct Onboarding: View {
         .fileImporter(isPresented: $picker, allowedContentTypes: [.folder]) { result in
             do {
                 let url = try result.get()
-                Task { await library.choose(url, name: clean(name), makeDefault: true, examples: examples) }
+                Task {
+                    await library.choose(url, name: name.singleLine, makeDefault: true, examples: examples)
+                }
             } catch { library.problem = error.localizedDescription }
         }
     }
@@ -42,7 +44,7 @@ struct Onboarding: View {
                     .frame(maxWidth: .infinity).padding(13).background(
                         theme.palette.accent, in: RoundedRectangle(cornerRadius: 14)
                     ).foregroundStyle(theme.palette.onAccent)
-            }.disabled(clean(name).isEmpty)
+            }.disabled(name.singleLine.isEmpty)
             if !library.groups.isEmpty { Button("Open existing groups") { settings = true } }
             Text("Your files will be saved as Markdown.").font(.caption).foregroundStyle(
                 theme.palette.muted)
@@ -65,7 +67,7 @@ struct AddGroup: View {
                 Text("New group").font(.headline)
                 Spacer()
                 Button("Add") { add() }.disabled(
-                    clean(name).isEmpty || folder == nil)
+                    name.singleLine.isEmpty || folder == nil)
             }.padding()
             Form {
                 Section("Name") { TextField("Travel", text: $name) }
@@ -101,7 +103,8 @@ struct AddGroup: View {
         Task {
             do {
                 if let folder {
-                    try await library.attach(folder, name: clean(name), makeDefault: false, examples: false)
+                    try await library.attach(
+                        folder, name: name.singleLine, makeDefault: false, examples: false)
                 } else {
                     return
                 }
@@ -130,30 +133,23 @@ struct GroupOptions: View {
             }.padding()
             Form {
                 Section("Folder") {
-                    Label(group.name, systemImage: group.icon).font(.headline)
+                    Label(group.name, systemImage: "folder").font(.headline)
                     Text(group.location).font(.caption).textSelection(.enabled)
                     HStack {
                         TextField("Group name", text: $name)
                         Button("Rename") {
-                            if library.groups.contains(where: {
-                                $0.id != group.id
-                                    && $0.name.localizedCaseInsensitiveCompare(clean(name)) == .orderedSame
-                            }) {
-                                error = "Choose another name."
-                                return
-                            }
-                            library.rename(group.id, to: clean(name))
-                            dismiss()
-                        }.disabled(clean(name).isEmpty || clean(name) == group.name)
-                    }
-                    if group.bookmark != nil {
-                        if library.defaultID == group.id {
-                            Label("Default local space", systemImage: "house.fill")
-                        } else {
-                            Button("Make default local space") {
-                                library.setDefault(group.id)
+                            do {
+                                try library.rename(group.id, to: name)
                                 dismiss()
-                            }
+                            } catch { self.error = error.localizedDescription }
+                        }.disabled(name.singleLine.isEmpty || name.singleLine == group.name)
+                    }
+                    if library.defaultID == group.id {
+                        Label("Default local space", systemImage: "house.fill")
+                    } else {
+                        Button("Make default local space") {
+                            library.setDefault(group.id)
+                            dismiss()
                         }
                     }
                 }

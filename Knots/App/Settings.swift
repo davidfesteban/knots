@@ -6,7 +6,10 @@ struct Preferences: View {
     @AppStorage("theme") var theme = Theme.black
     @State private var manage: NotebookGroup?
     @State private var error = ""
-    @State private var provider = Assistant.Provider.preferred
+    #if os(macOS)
+        @AppStorage("aiProvider") private var provider = WritingService.Provider.fallback
+    #endif
+
     var body: some View {
         VStack {
             HStack {
@@ -31,12 +34,12 @@ struct Preferences: View {
                                 }
                             } label: {
                                 HStack {
-                                    Image(systemName: group.icon)
+                                    Image(systemName: "folder")
                                     VStack(alignment: .leading) {
                                         Text(group.name).fontWeight(.medium)
                                         Text(
                                             group.id == library.defaultID
-                                                ? "Default local space" : group.detail
+                                                ? "Default local space" : "Folder"
                                         ).font(.caption).foregroundStyle(.secondary)
                                     }
                                     if group.id == library.activeID { Image(systemName: "checkmark") }
@@ -46,7 +49,7 @@ struct Preferences: View {
                             Button("Manage") { manage = group }.buttonStyle(.bordered)
                         }
                     }
-                    if library.active?.bookmark != nil {
+                    if library.active != nil {
                         Button("Add missing example notes to this folder") {
                             Task {
                                 do {
@@ -60,11 +63,7 @@ struct Preferences: View {
                 #if os(macOS)
                     MCPSettings()
                     Section("Writing assistant") {
-                        Picker("Local model", selection: $provider) {
-                            Assistant.providerOptions
-                        }.onChange(of: provider) { _, value in
-                            UserDefaults.standard.set(value.rawValue, forKey: "aiProvider")
-                        }
+                        ProviderPicker(title: "Local model", selection: $provider)
                         Text("Use Edit with AI in a document’s menu to preview a change before applying it.")
                     }
                 #endif

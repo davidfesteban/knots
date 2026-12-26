@@ -167,21 +167,21 @@ struct Editor: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") {
                 if let column, let i = page.lanes.firstIndex(where: { $0.id == column }) {
-                    page.lanes[i].title = clean(name)
+                    page.lanes[i].title = name.singleLine
                 } else {
-                    page.lanes.append(Lane(title: clean(name)))
+                    page.lanes.append(Lane(title: name.singleLine))
                 }
-            }.disabled(clean(name).isEmpty)
+            }.disabled(name.singleLine.isEmpty)
         }
         .sheet(item: $editing) { row in
             CardEdit(row: row, page: $page)
         }
         .onChange(of: focus) { old, next in
-            if old == .item && !clean(draft).isEmpty {
+            if old == .item && !draft.singleLine.isEmpty {
                 appendItem()
                 focus = next
             }
-            if case .card(let id) = old, !clean(newCard).isEmpty {
+            if case .card(let id) = old, !newCard.singleLine.isEmpty {
                 appendCard(id)
                 focus = next
             }
@@ -210,12 +210,7 @@ struct Editor: View {
                 Spacer()
                 Button {
                     commitEntry()
-                    let board = page.asBoard()
-                    library.pages.insert(board, at: 0)
-                    library.filter = nil
-                    library.query = ""
-                    library.selected = board.id
-                    library.update(board)
+                    library.copyAsBoard()
                 } label: {
                     Label("Copy as board", systemImage: Kind.board.icon).font(.subheadline).foregroundStyle(
                         palette.accent)
@@ -270,10 +265,12 @@ struct Editor: View {
 
     func commitEntry() {
         if let lane = entryLane { appendCard(lane) }
-        if !clean(draft).isEmpty { appendItem() }
+        if !draft.singleLine.isEmpty { appendItem() }
     }
     func appendItem() {
-        let items = draft.split(whereSeparator: \.isNewline).map { clean(String($0)) }.filter { !$0.isEmpty }
+        let items = draft.split(whereSeparator: \.isNewline).map { String($0).singleLine }.filter {
+            !$0.isEmpty
+        }
         page.rows += items.map { Row(text: $0) }
         draft = ""
         focus = .item
@@ -375,16 +372,13 @@ struct Editor: View {
         DispatchQueue.main.async { focus = .card(lane.id) }
     }
     func appendCard(_ id: UUID) {
-        guard let i = page.lanes.firstIndex(where: { $0.id == id }), !clean(newCard).isEmpty else { return }
-        page.lanes[i].cards.append(Row(text: clean(newCard)))
+        guard let i = page.lanes.firstIndex(where: { $0.id == id }), !newCard.singleLine.isEmpty else {
+            return
+        }
+        page.lanes[i].cards.append(Row(text: newCard.singleLine))
         newCard = ""
         focus = .card(id)
     }
-}
-
-func clean(_ text: String) -> String {
-    text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(
-        in: .whitespacesAndNewlines)
 }
 
 struct CardEdit: View {
@@ -400,7 +394,7 @@ struct CardEdit: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Save") { commit(remove: false) }.buttonStyle(.borderedProminent).disabled(
-                    clean(row.text).isEmpty)
+                    row.text.singleLine.isEmpty)
             }
         }.padding(24).frame(minWidth: 300).presentationDetents([.medium])
     }
@@ -410,7 +404,7 @@ struct CardEdit: View {
                 if remove {
                     page.lanes[index].cards.remove(at: i)
                 } else {
-                    page.lanes[index].cards[i].text = clean(row.text)
+                    page.lanes[index].cards[i].text = row.text.singleLine
                 }
                 break
             }
