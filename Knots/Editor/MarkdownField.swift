@@ -248,8 +248,9 @@ struct MarkdownField {
             v.allowsUndo = true
             v.drawsBackground = false
             v.isHorizontallyResizable = false
-            v.isVerticallyResizable = true
-            v.textContainer?.widthTracksTextView = true
+            v.isVerticallyResizable = false
+            // SwiftUI supplies the width during measurement. AppKit resizing it again can scroll the first line away.
+            v.textContainer?.widthTracksTextView = false
             v.textContainer?.lineFragmentPadding = 0
             v.textContainerInset = NSSize(width: 0, height: 4)
             v.isAutomaticQuoteSubstitutionEnabled = false
@@ -262,12 +263,14 @@ struct MarkdownField {
             context.coordinator.update(self, view)
         }
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextView, context: Context) -> CGSize? {
-            guard let width = proposal.width, width > 0, let storage = nsView.textStorage else { return nil }
-            let size = storage.boundingRect(
-                with: NSSize(width: width, height: CGFloat.greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading])
-            return CGSize(
-                width: width, height: max(34, ceil(size.height) + 12 + (text.hasSuffix("\n") ? 28 : 0)))
+            guard let width = proposal.width, width.isFinite, width > 0,
+                let layout = nsView.layoutManager, let container = nsView.textContainer
+            else { return nil }
+            // Measure the actual line fragments, including wrapped lines and the final blank line.
+            container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+            layout.ensureLayout(for: container)
+            let bottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
+            return CGSize(width: width, height: max(34, ceil(bottom) + 2 * nsView.textContainerInset.height))
         }
     }
     extension MarkdownField.Coordinator: NSTextViewDelegate {

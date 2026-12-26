@@ -10,6 +10,23 @@ protocol Shelf {
 
 let conflict = Issue.message("This document changed elsewhere. Save your draft as a copy, then refresh.")
 
+/// Watch the directory so atomic replacements and new Markdown files are both observed.
+final class FolderWatch {
+    private let events: DispatchSourceFileSystemObject
+
+    init?(_ url: URL, changed: @escaping @MainActor () -> Void) {
+        let descriptor = open(url.path, O_EVTONLY)
+        guard descriptor >= 0 else { return nil }
+        events = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: descriptor, eventMask: [.write, .extend, .rename, .delete], queue: .main)
+        events.setCancelHandler { close(descriptor) }
+        events.setEventHandler { MainActor.assumeIsolated { changed() } }
+        events.activate()
+    }
+
+    deinit { events.cancel() }
+}
+
 final class Folder: Shelf {
     let url: URL
     let scoped: Bool

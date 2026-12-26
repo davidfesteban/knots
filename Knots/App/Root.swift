@@ -71,10 +71,12 @@ struct Root: View {
             #endif
             await library.start()
         }
-        .task {
+        .task(id: phase) {
+            guard phase == .active else { return }
+            // Some file providers deliver no directory events for in-place edits.
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(10)) } catch { break }
-                if phase == .active { await library.poll() }
+                await library.poll()
             }
         }
         .onChange(of: phase) { _, state in

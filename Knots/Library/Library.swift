@@ -32,6 +32,8 @@ import Foundation
     @Published private(set) var trash: [Record] = []
     var active: NotebookGroup? { groups.first { $0.id == activeID } }
     private var workspace = UUID()
+    private var watch: FolderWatch?
+    private var pendingRefresh: Task<Void, Never>?
     private var history = EditHistory()
 
     func canUndo(_ page: Page) -> Bool { history.canUndo(page) }
@@ -262,6 +264,9 @@ import Foundation
     // MARK: - Loading and external changes
 
     private func resetWorkspace() {
+        watch = nil
+        pendingRefresh?.cancel()
+        pendingRefresh = nil
         workspace = UUID()
         history = EditHistory()
         undoTimer?.cancel()
@@ -300,18 +305,42 @@ import Foundation
         shelf = source
         activeID = groupID
         apply(records)
+        if let folder = source as? Folder {
+            watch = FolderWatch(folder.url) { [weak self] in self?.scheduleRefresh() }
+        }
+    }
+
+    // Batch a burst of writes from an import and retry if a save overlaps the read.
+    private func scheduleRefresh() {
+        pendingRefresh?.cancel()
+        pendingRefresh = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            guard let self else { return }
+            self.pendingRefresh = nil
+            await self.poll()
+        }
     }
 
     private func apply(_ records: [Record]) {
         let old = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0) })
-        let incoming = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.revision) })
-        history.discardChanged(from: revisions, to: incoming)
-        pages = records.map { item in
-            if let prior = old[item.id], revisions[item.id] == item.revision {
-                return prior
-            }
-            return Page(file: item.id, content: item.content)
+        // A draft keeps its original revision so a concurrent external edit still conflicts on save.
+        let protected = dirty.union(saving)
+        var incoming = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.revision) })
+        let local = pages.filter {
+            incoming[$0.id] == nil && (protected.contains($0.id) || revisions[$0.id] == nil)
         }
+        for id in protected { incoming[id] = revisions[id] }
+        history.discardChanged(from: revisions, to: incoming)
+        pages =
+            local
+            + records.map { item in
+                if let prior = old[item.id],
+                    protected.contains(item.id) || revisions[item.id] == item.revision
+                {
+                    return prior
+                }
+                return Page(file: item.id, content: item.content)
+            }
         revisions = incoming
         if current == nil {
             selected = pages.first?.id
@@ -321,30 +350,36 @@ import Foundation
 
     private var reading = false
     func poll() async {
-        guard !busy, !reading, dirty.isEmpty, !writing, let source = shelf,
-            pages.allSatisfy({ revisions[$0.id] != nil })
-        else { return }
+        guard let source = shelf else { return }
+        guard !busy, !reading, !writing else {
+            scheduleRefresh()
+            return
+        }
         let ticket = workspace
         let before = revisions
         reading = true
         defer { reading = false }
-        let snapshot = try? await source.read()
-        guard ticket == workspace, let docs = snapshot,
-            !busy, !writing, dirty.isEmpty, before == revisions,
-            pages.allSatisfy({ revisions[$0.id] != nil }),
-            docs.contains(where: { revisions[$0.id] != $0.revision }) || docs.count != revisions.count
-        else { return }
-        apply(docs)
+        guard let docs = try? await source.read(), ticket == workspace else { return }
+        guard !busy, !writing, before == revisions else {
+            scheduleRefresh()
+            return
+        }
+        if docs.count != revisions.count || docs.contains(where: { revisions[$0.id] != $0.revision }) {
+            apply(docs)
+        }
     }
 
     func refresh() async {
-        guard let shelf, !busy, dirty.isEmpty else { return }
+        guard let shelf, !busy else { return }
         busy = true
         defer { busy = false }
+        let before = revisions
         do {
             let records = try await shelf.read()
-            if dirty.isEmpty {
+            if !writing, before == revisions {
                 apply(records)
+            } else {
+                scheduleRefresh()
             }
         } catch { problem = error.localizedDescription }
     }

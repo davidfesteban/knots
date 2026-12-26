@@ -20,3 +20,6 @@ KNOTS_TEST_MODEL="$(cat "$temp/model")" "$temp/check"
 if [[ -n "${1:-}" ]]; then
   node Tests/local-mcp.mjs "$1"
 fi
+swiftc Knots/Documents/*.swift Knots/App/Theme.swift Knots/Editor/{MarkdownField,WritingDesk}.swift \
+  Tests/EditorLayout.swift -o "$temp/editor-layout"
+"$temp/editor-layout"

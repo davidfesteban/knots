@@ -12,6 +12,7 @@ import Foundation
         try await testWriting(dir)
         try await testProseAndUndo(dir)
         try await testGroups(dir)
+        try await testExternalImport(dir)
         let folder = Folder(dir)
         let restored = try Folder.restore(folder.bookmark())
         precondition(restored.name == folder.name)
@@ -163,6 +164,43 @@ import Foundation
         precondition(page.text == "xxx" && !history.canUndo(page))
         precondition(history.undo(changed)?.source == other.source)
         print("Undo limit, typing intervals and independent documents passed")
+    }
+
+    @MainActor static func testExternalImport(_ root: URL) async throws {
+        let url = root.appendingPathComponent("import")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        let lib = Library()
+        try await lib.open(Folder(url))
+        lib.create(.note)
+        let draft = lib.current!
+        let external = Folder(url)
+        for i in 1...12 {
+            _ = try await external.save(
+                id: "Batch \(i).list.md", content: "# List \(i)\n\n- [ ] Item\n", previous: nil)
+        }
+        // No manual refresh. The active untitled draft must remain selected.
+        for _ in 0..<60 where lib.pages.count != 13 {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition(lib.pages.count == 13 && lib.selected == draft.id)
+        precondition(lib.pages.filter { $0.kind == .list }.count == 12)
+        await lib.refresh()
+        precondition(lib.current?.id == draft.id)
+        var edited = draft
+        edited.text = "Local edit"
+        lib.update(edited)
+        let note = try await external.save(id: "New.md", content: "# Outside\n\nNew", previous: nil)
+        await lib.poll()
+        precondition(lib.pages.count == 14 && lib.current?.text == edited.text)
+        await lib.flushAll()
+        precondition(lib.dirty.isEmpty)
+        lib.selected = note.id
+        _ = try await external.save(id: note.id, content: "# Outside\n\nUpdated", previous: note.revision)
+        for _ in 0..<60 where lib.current?.text != "Updated" {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        precondition(lib.current?.text == "Updated")
+        print("Live batch import, selected draft and external document edit passed")
     }
 
     @MainActor static func testGroups(_ dir: URL) async throws {
