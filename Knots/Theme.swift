@@ -49,7 +49,7 @@ struct Palette {
 }
 
 struct Backdrop: View {
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     var body: some View {
         ZStack {
             theme.palette.paper
@@ -66,7 +66,7 @@ struct Backdrop: View {
 }
 
 struct ThemePicker: View {
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Theme.allCases, id: \.self) { item in

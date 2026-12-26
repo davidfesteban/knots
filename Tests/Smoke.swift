@@ -6,6 +6,7 @@ import Foundation
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }
         try await testOnboarding(dir)
+        try await testWriting(dir)
         try await testGroups(dir)
         let folder = Folder(dir)
         let restored = try Folder.restore(folder.bookmark())
@@ -197,5 +198,57 @@ import Foundation
                 fatalError("Stale revision accepted")
             } catch Issue.message(let message) { precondition(message == conflict.localizedDescription) }
         }
+    }
+}
+
+extension Smoke {
+    @MainActor static func testWriting(_ root: URL) async throws {
+        let start = "🧵 Spool\nSecond line"
+        let words = (start as NSString).range(of: "Spool")
+        let bold = FormatAction.bold.apply(start, selection: words)
+        precondition(bold.0 == "🧵 **Spool**\nSecond line")
+        precondition(FormatAction.bold.apply(bold.0, selection: bold.1).0 == start)
+        let h = FormatAction.heading.apply(start, selection: words)
+        precondition(h.0 == "## 🧵 Spool\nSecond line")
+        let sub = FormatAction.subheading.apply(h.0, selection: h.1)
+        precondition(sub.0 == "### 🧵 Spool\nSecond line")
+        precondition(FormatAction.body.apply(sub.0, selection: sub.1).0 == start)
+        var table = NotePart(kind: .table)
+        table.grid.rows = [
+            ["A | B", "5"], ["🪢", "=B1*2"], ["All", "=SUM(B1:B2)"], ["Half", "=(B3-1)/2"],
+            ["Mean", "=AVG(B1:B2)"],
+        ]
+        precondition(table.grid.values().map { $0[1] } == ["5", "10", "15", "7", "7.5"])
+        table.grid.rows[0][1] = "7"
+        precondition(table.grid.values()[2][1] == "21")
+        var invalid = Grid()
+        invalid.rows = [["=B1", "=A1"], ["=B2/0", "=1/0"], ["=D3", "=SUM(A1:B999999999999999999999)"]]
+        precondition(invalid.values().flatMap { $0 }.allSatisfy { $0 == "#ERR" })
+        let chart = NotePart(kind: .chart, table: table.id, style: "line")
+        let diagram = NotePart(kind: .diagram, steps: ["A & B", "He said \"OK\"", "x | y"])
+        let code = NotePart(kind: .code, text: "let value = \"abc\"\n// nested ```\n")
+        let blocks = [table, chart, diagram, code]
+        let source = start + blocks.map(\.markdown).joined() + "\n\nend"
+        let parsed = NotePart.parse(source)
+        precondition(parsed.filter { $0.kind != .prose } == blocks)
+        precondition(parsed.map(\.markdown).joined() == source)
+        let edited = source.replacingOccurrences(of: "---", with: ":--")
+        precondition(NotePart.parse(edited).map(\.markdown).joined() == edited)
+        let folder = root.appendingPathComponent("writing")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let lib = Library()
+        try await lib.open(Folder(folder))
+        lib.create(.note)
+        var note = lib.current!
+        note.title = "Test"
+        note.text = source
+        lib.update(note)
+        try await Task.sleep(for: .milliseconds(700))
+        precondition(lib.dirty.isEmpty)
+        let reopened = Library()
+        try await reopened.open(Folder(folder))
+        precondition(reopened.current?.text == source)
+        precondition(NotePart.parse(reopened.current!.text).filter { $0.kind != .prose } == blocks)
+        print("Formatting, formulas, linked charts, code, diagrams and autosave passed")
     }
 }

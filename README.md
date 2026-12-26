@@ -15,7 +15,7 @@ A native notebook for iPhone, iPad and Mac. Write Markdown, tick off a list or m
 
 Open `Knots.xcodeproj` in Xcode and run the Knots scheme on My Mac or an iPhone simulator. Alternatively, double-click [the simulator launcher](scripts/iphone-preview.command) on a Mac with Xcode and an installed iOS runtime. A physical phone needs a signing team and a unique bundle identifier. Put any personal build overrides in the ignored `Local.xcconfig`. Knots targets macOS 14 and iOS 17 or later. The Mac app runs outside the App Sandbox.
 
-Name your default local space and choose **Documents / Knots** or a dedicated folder in Files or Finder. To share notes through iCloud Drive, choose the same folder on each device. Keep it downloaded. Existing Markdown opens in place, so start with a copy when trying the app.
+Knots starts in Black and remembers any theme you choose. Name your default local space and press **Select folder or iCloud Drive** to pick a dedicated folder in Files or Finder. To share notes through iCloud Drive, choose the same folder on each device. Keep it downloaded. Existing Markdown opens in place, so start with a copy when trying the app.
 
 The four optional examples are ordinary files you can edit. **Settings → Groups → Add missing example notes to this folder** restores missing examples without overwriting existing files or bringing back items in Trash.
 
@@ -26,6 +26,25 @@ The four optional examples are ordinary files you can edit. **Settings → Group
 - **Board** starts with To do, Doing and Done. Tap a column label on iPhone or swipe. Tap Add card and press Return. Move a card from its arrows menu or drag it to a visible column. Tap its text to edit. The column menu renames or removes empty columns.
 - On Mac use ⌘N, ⌘L and ⌘B to create notes, lists and boards. Refresh to see changes from another editor. Wait for Unsaved to disappear before closing. A conflict lets you keep the draft as a copy.
 - **Ask AI** sends the current document and your question only when you press Send. Select and copy the reply you want to keep. AI never automatically replaces the note.
+
+## Write and insert blocks
+
+The three buttons at the bottom right of a note work offline. Select text and use **B** for bold, or use **Aa** to switch a paragraph between Heading, Subheading and Body. Markdown markers are visible while editing. Changes save automatically after a short pause.
+
+<p>
+  <img src="docs/preview/tools.png" width="224" alt="Formatting and insertion tools in a note">
+  <img src="docs/preview/plot.png" width="224" alt="Chart linked to an editable table">
+  <img src="docs/preview/visuals.png" width="224" alt="Highlighted Swift and a flow diagram">
+</p>
+
+Press **+** and choose a block to insert at the cursor.
+
+- **Table** supports up to 26 columns and 200 data rows. Rename headers and type values directly. Use references such as `=B1/12`, arithmetic with parentheses, or ranges such as `=SUM(B1:B3)`. AVG, AVERAGE, MIN and MAX also accept ranges. Leave the cell to see the result. Select it to edit the formula. Invalid expressions, cycles and division by zero show `#ERR`.
+- **Chart** plots a column of numbers against labels from the first column. Select a table from the same note, a value column and either bars or a line. Edits recalculate the chart.
+- **Code** adds a fenced block with basic highlighting for Swift, Python, JavaScript, JSON, SQL and Bash. Code is never run.
+- **Diagram** creates an editable sequence of steps with arrows, saved as a Mermaid flowchart.
+
+Knots stores block IDs in HTML comments in the Markdown file. Tables use pipe syntax. Chart links use a `knots-chart` fence. Leave the surrounding comments and spacing in place in other editors. Unrecognized formats open as plain text.
 
 ## Groups and appearance
 
@@ -56,8 +75,8 @@ Visual lists and boards use single-line items and LF endings, including a final 
 
 Open the sliders in the notebook and find **Writing assistant**.
 
-- On Mac, install the current [Codex CLI](https://developers.openai.com/codex/auth/), sign in with ChatGPT and choose **ChatGPT subscription** in Settings and save. Knots looks under `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It invokes an ephemeral read-only session with user configuration, shell tools, apps and web search disabled. This uses the CLI login and plan allowance. Knots never reads login credentials.
-- On iPhone, **Copy for ChatGPT** copies your question and the full document to the local clipboard for two minutes. Open ChatGPT and paste the text yourself.
+- On Mac, install the current [Codex CLI](https://developers.openai.com/codex/auth/), then open **Ask AI → ChatGPT via Codex**. Knots shows your existing sign-in or offers a browser sign-in button. Knots looks under `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It invokes an ephemeral read-only session with user configuration, shell tools, apps and web search disabled. This uses the CLI login and plan allowance. Knots never reads login credentials.
+- On iPhone, **Ask AI → ChatGPT → Copy for ChatGPT** copies your question and the full document to the local clipboard for two minutes. Open ChatGPT and paste the text yourself.
 - Both platforms support [OpenAI-compatible Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/). Enter the base URL including the provider's API prefix, the exact model ID and an optional inference key. The app adds `/chat/completions`. Choose a provider that accepts system and user messages and returns text. [API billing is separate from ChatGPT](https://help.openai.com/en/articles/8156019). Subscription login through the local CLI is Mac-only.
 - Use HTTPS for remote endpoints. Loopback HTTP works for local development. On iPhone, localhost refers to the phone. Access tokens and inference keys are stored in the device Keychain by address. Paste a replacement to rotate a key. Endpoint addresses must contain no secrets.
 
@@ -69,7 +88,7 @@ Connecting leaves the local folder untouched. **Copy all Markdown** is an explic
 
 ### Draft limits
 
-No background sync queue, automatic merging, attachments, rich text rendering, nested folder browser or individual Trash purging yet. An online save failure keeps the draft in memory. Retry it before quitting. Use the share menu for one document's Markdown. The full library is loaded in memory, so use a small workspace.
+No background sync queue, automatic merging, attachments, general Markdown rendering, nested folder browser or individual Trash purging yet. An online save failure keeps the draft in memory. Retry it before quitting. Use the share menu for one document's Markdown. The full library is loaded in memory, so use a small workspace.
 
 ## Verification
 

@@ -10,7 +10,7 @@ cleanup() {
   rm -rf "$temp"
 }
 trap cleanup EXIT
-swiftc Knots/Document.swift Knots/Storage.swift Knots/Intelligence.swift Knots/Library.swift Tests/Smoke.swift -o "$temp/check"
+swiftc Knots/NotePart.swift Knots/Sheet.swift Knots/Document.swift Knots/Storage.swift Knots/Intelligence.swift Knots/Library.swift Tests/Smoke.swift -o "$temp/check"
 unset KNOTS_TEST_MODEL
 if [[ "${1:-}" == "--docker" ]]; then
   node Tests/model.mjs "$temp/model" &

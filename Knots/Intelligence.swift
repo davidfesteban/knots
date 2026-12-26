@@ -36,6 +36,15 @@ enum Vault {
 }
 
 enum Intelligence {
+    static var preferChatGPT: Bool {
+        #if os(macOS)
+            let defaults = UserDefaults.standard
+            return defaults.object(forKey: "codex") as? Bool
+                ?? (defaults.string(forKey: "model") ?? "").isEmpty
+        #else
+            return false
+        #endif
+    }
     static func ask(prompt: String, source: String, base: String, model: String, codex: Bool) async throws
         -> String
     {
@@ -86,6 +95,22 @@ enum Intelligence {
                 throw Issue.message("Install Codex CLI and sign in with ChatGPT first.")
             }
             return command
+        }
+        static func signIn() -> String {
+            do {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: try executable())
+                process.arguments = ["login"]
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                process.standardInput = FileHandle.nullDevice
+                try process.run()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 180) {
+                    if process.isRunning { process.terminate() }
+                }
+                process.waitUntilExit()
+                return subscriptionStatus()
+            } catch { return "Codex CLI is unavailable." }
         }
         static func subscriptionStatus() -> String {
             do {

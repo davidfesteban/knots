@@ -3,14 +3,13 @@ import SwiftUI
 struct Preferences: View {
     @EnvironmentObject var library: Library
     @Environment(\.dismiss) var dismiss
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     @State private var manage: NotebookGroup?
     @State private var error = ""
     @State private var base = UserDefaults.standard.string(forKey: "base") ?? ""
     @State private var model = UserDefaults.standard.string(forKey: "model") ?? ""
     @State private var key = ""
-    @State private var codex = UserDefaults.standard.bool(forKey: "codex")
-    @State private var status = "Checking Codex sign-in…"
+    @State private var codex = Intelligence.preferChatGPT
     var body: some View {
         VStack {
             HStack {
@@ -68,11 +67,7 @@ struct Preferences: View {
                             Text("Model API").tag(false)
                         }.pickerStyle(.segmented)
                         if codex {
-                            Text(status).font(.callout)
-                            Text(
-                                "Uses the Codex CLI on this Mac and your ChatGPT allowance. To connect, run codex login in Terminal and choose ChatGPT."
-                            ).font(.caption)
-                            Button("Check again") { check() }
+                            SubscriptionLogin()
                         }
                     #else
                         Text(
@@ -113,26 +108,59 @@ struct Preferences: View {
         .disabled(library.busy).interactiveDismissDisabled(library.busy)
         #if os(macOS)
             .frame(width: 510, height: 620)
-            .onChange(of: codex, initial: true) { _, value in if value { check() } }
         #endif
     }
-    #if os(macOS)
-        func check() {
-            Task { status = await Task.detached { Intelligence.subscriptionStatus() }.value }
-        }
-    #endif
 }
 
+#if os(macOS)
+    private struct SubscriptionLogin: View {
+        @State private var status = "Checking Codex sign-in…"
+        @State private var running = false
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(
+                    status,
+                    systemImage: status == "Signed in with ChatGPT"
+                        ? "checkmark.circle.fill" : "person.crop.circle")
+                Text("Uses Codex on this Mac and your ChatGPT allowance.").font(.caption).foregroundStyle(
+                    .secondary)
+                if status == "Codex CLI is unavailable." {
+                    Link(
+                        "Install Codex CLI",
+                        destination: URL(string: "https://developers.openai.com/codex/cli/")!)
+                } else if status != "Signed in with ChatGPT" {
+                    Button(running ? "Continue in your browser…" : "Sign in with ChatGPT on this Mac") {
+                        Task {
+                            running = true
+                            status = await Task.detached { Intelligence.signIn() }.value
+                            running = false
+                        }
+                    }.disabled(running || status.hasPrefix("Checking"))
+                }
+            }.task { status = await Task.detached { Intelligence.subscriptionStatus() }.value }
+        }
+    }
+#endif
+
 struct Assistant: View {
+    @AppStorage("theme") var theme = Theme.black
     let page: Page
     @Environment(\.dismiss) var dismiss
     @AppStorage("base") var base = ""
     @AppStorage("model") var model = ""
-    @AppStorage("codex") var codex = false
+    @AppStorage("codex") var codex = Intelligence.preferChatGPT
+    @State private var handoff = (UserDefaults.standard.string(forKey: "model") ?? "").isEmpty
     @State private var prompt = "Summarize this and suggest the next steps."
     @State private var answer = ""
     @State private var waiting = false
     @State private var copied = false
+    var useHandoff: Bool {
+        #if os(iOS)
+            handoff
+        #else
+            false
+        #endif
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
@@ -143,39 +171,60 @@ struct Assistant: View {
             Text("Include the entire document “" + page.label + "” with your question.").foregroundStyle(
                 .secondary)
             TextField("Ask a question", text: $prompt, axis: .vertical).textFieldStyle(.roundedBorder)
-            if codex || (!base.isEmpty && !model.isEmpty) {
-                Text(codex ? "ChatGPT subscription via Codex" : model + " · " + base).font(.caption)
-                Button(waiting ? "Thinking…" : "Send") {
-                    waiting = true
-                    Task {
-                        defer { waiting = false }
-                        do {
-                            answer = try await Intelligence.ask(
-                                prompt: prompt, source: page.source, base: base, model: model, codex: codex)
-                        } catch { answer = error.localizedDescription }
-                    }
-                }.buttonStyle(.borderedProminent).disabled(waiting || prompt.isEmpty)
-            } else {
-                Text("Choose a provider in Settings for in-app answers.").font(.caption)
+            #if os(macOS)
+                Picker("Use", selection: $codex) {
+                    Text("ChatGPT via Codex").tag(true)
+                    Text("Model API").tag(false)
+                }.pickerStyle(.segmented).disabled(waiting)
+                if codex { SubscriptionLogin() }
+            #else
+                Picker("Use", selection: $handoff) {
+                    Text("ChatGPT").tag(true)
+                    Text("Model API").tag(false)
+                }.pickerStyle(.segmented).disabled(waiting)
+            #endif
+            if !useHandoff {
+                if codex || (!base.isEmpty && !model.isEmpty) {
+                    if !codex { Text(model + " · " + base).font(.caption) }
+                    Button(waiting ? "Thinking…" : "Send") {
+                        waiting = true
+                        Task {
+                            defer { waiting = false }
+                            do {
+                                answer = try await Intelligence.ask(
+                                    prompt: prompt, source: page.source, base: base, model: model,
+                                    codex: codex)
+                            } catch { answer = error.localizedDescription }
+                        }
+                    }.buttonStyle(.borderedProminent).disabled(waiting || prompt.isEmpty)
+                } else {
+                    Text("Choose a provider in Settings for in-app answers.").font(.caption)
+                }
             }
             #if os(iOS)
-                HStack {
-                    Button(copied ? "Copied" : "Copy for ChatGPT") {
-                        UIPasteboard.general.setItems(
-                            [["public.utf8-plain-text": prompt + "\n\n" + page.source]],
-                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
-                        copied = true
+                if useHandoff {
+                    HStack {
+                        Button(copied ? "Copied" : "Copy for ChatGPT") {
+                            UIPasteboard.general.setItems(
+                                [["public.utf8-plain-text": prompt + "\n\n" + page.source]],
+                                options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                            copied = true
+                        }
+                        if copied { Link("Open ChatGPT", destination: URL(string: "https://chatgpt.com/")!) }
                     }
-                    if copied { Link("Open ChatGPT", destination: URL(string: "https://chatgpt.com/")!) }
+                    Text(
+                        "Use your subscription in ChatGPT. Paste within two minutes. Copying stays on this device."
+                    ).font(.caption)
                 }
-                Text("Paste into ChatGPT within two minutes. Nothing is sent by copying.").font(.caption)
             #endif
             ScrollView {
                 Text(answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(24)
             #if os(macOS)
-                .frame(width: 510, height: 460)
+                .frame(width: 510, height: 520)
             #endif
+            .background(Backdrop())
+            .preferredColorScheme(theme.palette.dark ? .dark : .light)
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 struct GroupBar: View {
     @EnvironmentObject var library: Library
     @Binding var showTrash: Bool
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     @State private var adding = false
     @State private var manage: NotebookGroup?
     var body: some View {
@@ -77,7 +77,7 @@ struct GroupBar: View {
 
 struct DocumentList: View {
     @EnvironmentObject var library: Library
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     var palette: Palette { theme.palette }
 
     @ViewBuilder func row(_ page: Page) -> some View {

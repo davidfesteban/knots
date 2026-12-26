@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct Editor: View {
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     var palette: Palette { theme.palette }
     @Binding var page: Page
     @Binding var assist: Bool
@@ -141,15 +141,8 @@ struct Editor: View {
                 }
             case .list: checklist
             case .note:
-                Divider().padding(.vertical, 18)
-                ZStack(alignment: .topLeading) {
-                    if page.text.isEmpty {
-                        Text("Start writing…").foregroundStyle(palette.muted).padding(.leading, 5)
-                            .padding(.top, 8)
-                    }
-                    TextEditor(text: $page.text).scrollContentBackground(.hidden).focused(
-                        $focus, equals: .body)
-                }.font(.system(size: 18)).lineSpacing(6)
+                Divider().padding(.vertical, 12)
+                WritingDesk(source: $page.text, palette: palette, focusBody: focus == .body)
             }
         }
         .buttonStyle(.plain).padding(.horizontal, margin).padding(.vertical, 18)
@@ -185,18 +178,7 @@ struct Editor: View {
             let id = page.id
             Task { await library.flush(id) }
         }
-        #if os(iOS)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        if focus == .item { appendItem() }
-                        if case .card(let id) = focus { appendCard(id) }
-                        focus = nil
-                    }
-                }
-            }
-        #endif
+        .scrollDismissesKeyboard(.interactively)
     }
 
     var margin: CGFloat {

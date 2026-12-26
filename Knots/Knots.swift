@@ -67,7 +67,7 @@ struct Mark: View {
 }
 
 struct Root: View {
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     var palette: Palette { theme.palette }
     @State private var showTrash = false
     @EnvironmentObject var library: Library
@@ -143,6 +143,32 @@ struct Root: View {
                             })?.id
                         library.editorOpen = true
                     }
+                    if args.contains("--writing") {
+                        var table = NotePart(kind: .table)
+                        table.grid.rows = [
+                            ["January", "120"], ["February", "180"], ["March", "150"],
+                            ["Total", "=SUM(B1:B3)"],
+                        ]
+                        let chart = NotePart(kind: .chart, table: table.id)
+                        let code = NotePart(kind: .code, text: "let target = 200\nprint(target)")
+                        let diagram = NotePart(kind: .diagram, steps: ["Plan", "Review", "Publish"])
+                        library.create(.note)
+                        if var page = library.current {
+                            page.title = "Studio journal"
+                            let intro = "## This quarter\nBookings grew in **February**."
+                            if args.contains("--visuals") {
+                                page.text = code.markdown + diagram.markdown
+                            } else if args.contains("--plot") {
+                                page.text = chart.markdown + table.markdown
+                            } else if args.contains("--tools") {
+                                page.text = intro + "\n\n### Next steps\nPrepare a spring workshop."
+                            } else {
+                                page.text = intro + table.markdown + chart.markdown
+                            }
+                            library.update(page)
+                        }
+                        if args.contains("--ask") { assist = true }
+                    }
                     if args.contains("--settings") { settings = true }
                     #if os(macOS)
                         if args.contains("--capture") { capture() }
@@ -172,7 +198,8 @@ struct Root: View {
     #if os(macOS) && DEBUG
         private func capture() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                guard let view = NSApp.windows.first(where: { $0.title == "Knots" })?.contentView,
+                let window = NSApp.windows.first(where: { $0.title == "Knots" })
+                guard let view = (window?.attachedSheet ?? window)?.contentView,
                     let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
                 else { return }
                 view.cacheDisplay(in: view.bounds, to: bitmap)

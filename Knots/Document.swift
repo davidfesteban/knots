@@ -37,7 +37,15 @@ struct Page: Identifiable, Equatable {
     var done: Int { rows.filter(\.checked).count }
     var summary: String {
         switch kind {
-        case .note: return text.split(separator: "\n").first.map(String.init) ?? "Empty note"
+        case .note:
+            guard let first = text.split(separator: "\n").first else { return "Empty note" }
+            if first.hasPrefix("<!-- knots:"), let kind = first.dropFirst(11).split(separator: " ").first,
+                let block = NotePart.Kind(rawValue: String(kind))
+            {
+                return block.rawValue.capitalized
+            }
+            return String(first).replacingOccurrences(of: "^#{1,6} ", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "**", with: "")
         case .list: return "\(done) of \(rows.count) complete"
         case .board: return "\(count) cards · \(lanes.count) columns"
         }

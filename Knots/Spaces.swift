@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct Onboarding: View {
     @EnvironmentObject var library: Library
-    @AppStorage("theme") var theme = Theme.beige
+    @AppStorage("theme") var theme = Theme.black
     @Binding var settings: Bool
     @State private var examples = true
     @State private var name = "Personal"
@@ -31,26 +31,20 @@ struct Onboarding: View {
                 Text("Space name").font(.caption.weight(.medium))
                 TextField("Personal", text: $name).textFieldStyle(.plain).padding(12)
                     .background(theme.palette.card, in: RoundedRectangle(cornerRadius: 12))
-                Toggle("Include four example notes", isOn: $examples).toggleStyle(.switch).font(.subheadline)
+                Toggle("Include four example notes", isOn: $examples).toggleStyle(.switch).tint(
+                    theme.palette.dark ? theme.palette.cool : theme.palette.accent
+                ).font(.subheadline)
             }
-            Button {
-                Task { await library.createLocalHome(name: clean(name), examples: examples) }
-            } label: {
-                Label("Use Documents / Knots", systemImage: "folder.badge.plus")
-                    .frame(maxWidth: .infinity).padding(13).background(
-                        theme.palette.accent, in: RoundedRectangle(cornerRadius: 14)
-                    )
-                    .foregroundStyle(theme.palette.onAccent)
-            }.disabled(clean(name).isEmpty)
             Button {
                 picker = true
             } label: {
-                Label("Choose a folder or iCloud Drive", systemImage: "folder")
-                    .frame(maxWidth: .infinity).padding(12).background(
-                        theme.palette.wash, in: RoundedRectangle(cornerRadius: 14))
+                Label("Select folder or iCloud Drive", systemImage: "folder")
+                    .frame(maxWidth: .infinity).padding(13).background(
+                        theme.palette.accent, in: RoundedRectangle(cornerRadius: 14)
+                    ).foregroundStyle(theme.palette.onAccent)
             }.disabled(clean(name).isEmpty)
             if !library.groups.isEmpty { Button("Open existing groups") { settings = true } }
-            Text("Your notes are saved as Markdown files.").font(.caption).foregroundStyle(
+            Text("Your files will be saved as Markdown.").font(.caption).foregroundStyle(
                 theme.palette.muted)
         }.buttonStyle(.plain).padding(22).frame(maxWidth: 405)
     }
