@@ -25,7 +25,7 @@ struct Onboarding: View {
         VStack(spacing: 18) {
             Mark().scaleEffect(1.7).padding(.bottom, 12)
             Text("Welcome to Knots").font(.system(size: 33, weight: .semibold, design: .serif))
-            Text("Choose your default local space. You can add other folders or cloud groups later.")
+            Text("Choose your default local space. You can add other folders later.")
                 .foregroundStyle(theme.palette.muted).multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 9) {
                 Text("Space name").font(.caption.weight(.medium))
@@ -56,11 +56,6 @@ struct AddGroup: View {
     @State private var name = ""
     @State private var folder: URL?
     @State private var picker = false
-    @State private var cloud = false
-    @State private var address = ""
-    @State private var token = ""
-    @State private var key = ""
-    @State private var upload = false
     @State private var error = ""
     var body: some View {
         VStack {
@@ -70,40 +65,19 @@ struct AddGroup: View {
                 Text("New group").font(.headline)
                 Spacer()
                 Button("Add") { add() }.disabled(
-                    clean(name).isEmpty || (cloud ? address.isEmpty || !validGroup(key) : folder == nil))
+                    clean(name).isEmpty || folder == nil)
             }.padding()
             Form {
                 Section("Name") { TextField("Travel", text: $name) }
                 Section("Where should this group live?") {
-                    Picker("Storage", selection: $cloud) {
-                        Text("Folder").tag(false)
-                        Text("Cloud").tag(true)
-                    }.pickerStyle(.segmented)
-                    if cloud {
-                        TextField("https://your-server.example", text: $address)
-                        TextField("Group ID", text: $key)
-                        SecureField("Access token", text: $token)
-                        Text(
-                            "Use the same server and group ID on each device. IDs use lowercase letters, digits, hyphens and underscores. Leave the token blank to reuse the saved one."
-                        ).font(.caption)
-                        if let active = library.active, active.bookmark != nil {
-                            Toggle("Copy all Markdown from “" + active.name + "”", isOn: $upload)
-                            if upload {
-                                Text(
-                                    "This uploads every top-level Markdown file in the folder. The original group stays on this device."
-                                ).foregroundStyle(.orange)
-                            }
-                        }
-                    } else {
-                        Button {
-                            picker = true
-                        } label: {
-                            Label(folder?.lastPathComponent ?? "Choose folder…", systemImage: "folder")
-                        }
-                        Text(
-                            "Choose a separate folder on this device or in iCloud Drive. Each folder belongs to one group."
-                        ).font(.caption)
+                    Button {
+                        picker = true
+                    } label: {
+                        Label(folder?.lastPathComponent ?? "Choose folder…", systemImage: "folder")
                     }
+                    Text(
+                        "Choose a separate folder on this device or in iCloud Drive. Each folder belongs to one group."
+                    ).font(.caption)
                 }
             }.formStyle(.grouped).autocorrectionDisabled()
                 #if os(iOS)
@@ -111,12 +85,6 @@ struct AddGroup: View {
                 #endif
             if library.busy { ProgressView().padding() }
             if !error.isEmpty { Text(error).foregroundStyle(.red).padding() }
-        }
-        .onAppear { address = library.groups.compactMap(\.address).first ?? "" }
-        .onChange(of: cloud) { _, _ in upload = false }
-        .onChange(of: address) { _, _ in
-            token = ""
-            upload = false
         }
         .fileImporter(isPresented: $picker, allowedContentTypes: [.folder]) { result in
             do {
@@ -132,10 +100,7 @@ struct AddGroup: View {
     func add() {
         Task {
             do {
-                if cloud {
-                    try await library.connect(
-                        address: address, key: key, token: token, name: clean(name), upload: upload)
-                } else if let folder {
+                if let folder {
                     try await library.attach(folder, name: clean(name), makeDefault: false, examples: false)
                 } else {
                     return
@@ -164,7 +129,7 @@ struct GroupOptions: View {
                 Button("Close") { dismiss() }
             }.padding()
             Form {
-                Section(group.address == nil ? "Folder" : "Cloud") {
+                Section("Folder") {
                     Label(group.name, systemImage: group.icon).font(.headline)
                     Text(group.location).font(.caption).textSelection(.enabled)
                     HStack {
@@ -193,7 +158,7 @@ struct GroupOptions: View {
                     }
                 }
                 Section("Remove from this device") {
-                    Text("Disconnect this group and keep every file and server document.").font(.caption)
+                    Text("Disconnect this group and keep every file.").font(.caption)
                     Button("Disconnect group") { confirming = true }
                 }
                 Section("Delete permanently") {

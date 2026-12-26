@@ -24,7 +24,39 @@ struct Mark: View {
     }
 #endif
 
-@main struct Knots: App {
+@main enum Launcher {
+    @MainActor static func main() {
+        #if os(macOS)
+            #if DEBUG
+                // The SDK test re-signs a disposable bundle. A security-scoped bookmark
+                // must be issued by the same app that subsequently resolves it.
+                if Bundle.main.bundleIdentifier?.hasPrefix("local.knots.test.") == true,
+                    CommandLine.arguments.dropFirst().first == "--fixture"
+                {
+                    do {
+                        let linked = try CommandLine.arguments.dropFirst(2).map { path in
+                            let folder = Folder(URL(fileURLWithPath: path, isDirectory: true))
+                            return NotebookGroup(name: folder.name, bookmark: try folder.bookmark())
+                        }
+                        UserDefaults.standard.set(try JSONEncoder().encode(linked), forKey: "groups.v1")
+                        UserDefaults.standard.synchronize()
+                        return
+                    } catch { exit(1) }
+                }
+            #endif
+            if CommandLine.arguments.dropFirst().first == "--mcp" {
+                Task.detached {
+                    await LocalMCP.run()
+                    exit(0)
+                }
+                dispatchMain()
+            }
+        #endif
+        Knots.main()
+    }
+}
+
+struct Knots: App {
     #if os(macOS)
         @NSApplicationDelegateAdaptor(QuitGuard.self) var guardDelegate
     #endif
@@ -97,13 +129,6 @@ struct Root: View {
         }
         .background(Backdrop()).foregroundStyle(palette.ink).tint(palette.accent)
         .preferredColorScheme(palette.dark ? .dark : .light)
-        .safeAreaInset(edge: .bottom) {
-            if library.disconnected {
-                Text("Server unreachable · Refresh to reconnect").font(.caption).foregroundStyle(
-                    palette.warm
-                ).padding(5)
-            }
-        }
         .disabled(library.busy)
         .overlay { if library.busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .sheet(isPresented: $settings) { Preferences().environmentObject(library) }
@@ -187,7 +212,7 @@ struct Root: View {
         }
         .task {
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(15)) } catch { break }
+                do { try await Task.sleep(for: .seconds(10)) } catch { break }
                 if phase == .active { await library.poll() }
             }
         }
@@ -195,8 +220,8 @@ struct Root: View {
             Task {
                 if state != .active {
                     await library.flushAll()
-                } else if !library.editorOpen {
-                    await library.refresh()
+                } else {
+                    await library.poll()
                 }
             }
         }

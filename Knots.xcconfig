@@ -1,7 +1,7 @@
 PRODUCT_NAME = Knots
 PRODUCT_BUNDLE_IDENTIFIER = io.github.davidfesteban.knots
-MARKETING_VERSION = 0.5.0
-CURRENT_PROJECT_VERSION = 5
+MARKETING_VERSION = 0.6.0
+CURRENT_PROJECT_VERSION = 6
 SWIFT_VERSION = 5.0
 MACOSX_DEPLOYMENT_TARGET = 14.0
 IPHONEOS_DEPLOYMENT_TARGET = 17.0
@@ -13,7 +13,6 @@ GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.productivity
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
-INFOPLIST_KEY_NSLocalNetworkUsageDescription = Connect to your chosen Knots server or AI endpoint.
 INFOPLIST_FILE[sdk=iphone*] = iOS-Info.plist
 ENABLE_HARDENED_RUNTIME = YES
 ALWAYS_SEARCH_USER_PATHS = NO

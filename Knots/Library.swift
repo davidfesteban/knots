@@ -68,11 +68,8 @@ import SwiftUI
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         if let data = defaults.data(forKey: "groups.v1") {
-            groups = (try? JSONDecoder().decode([NotebookGroup].self, from: data)) ?? []
+            groups = (try? NotebookGroup.folders(from: data)) ?? []
         } else {
-            if let address = defaults.string(forKey: "server") {
-                groups.append(NotebookGroup(name: "Cloud", address: address))
-            }
             if let data = defaults.data(forKey: "folder") {
                 groups.append(
                     NotebookGroup(name: (try? Folder.restore(data).name) ?? "My folder", bookmark: data))
@@ -126,8 +123,8 @@ import SwiftUI
             let source = try group.shelf()
             try await open(source)
             activeID = group.id
-            if let local = source as? Folder, let i = groups.firstIndex(where: { $0.id == group.id }),
-                let data = try? local.bookmark()
+            if let i = groups.firstIndex(where: { $0.id == group.id }),
+                let data = try? source.bookmark()
             {
                 groups[i].bookmark = data
             }
@@ -189,34 +186,6 @@ import SwiftUI
         register(group, defaulting: makeDefault)
     }
 
-    func connect(address: String, key: String, token: String, name: String, upload: Bool = false) async throws
-    {
-        guard home != nil else { throw Issue.message("Set up your local space first.") }
-        try await flushBeforeSwitch()
-        guard validGroup(key) else { throw Issue.message("Invalid cloud group ID.") }
-        let base = try endpoint(address)
-        let secret = token.isEmpty ? try Vault.get("sync:" + address) : token
-        let online = Online(base: base, token: secret, group: key)
-        guard
-            !groups.contains(where: {
-                $0.address.flatMap { URL(string: $0) }?.absoluteString.trimmingCharacters(
-                    in: CharacterSet(charactersIn: "/"))
-                    == base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                    && $0.key == key
-            })
-        else {
-            throw Issue.message("This cloud group is already attached.")
-        }
-        try checkName(name)
-        let group = NotebookGroup(name: name, address: address, key: key)
-        try await open(
-            online, copyFolder: upload,
-            beforeSwitch: {
-                if !token.isEmpty { try Vault.set("sync:" + address, secret) }
-            })
-        register(group, defaulting: false)
-    }
-
     private func register(_ group: NotebookGroup, defaulting: Bool) {
         groups.append(group)
         activeID = group.id
@@ -238,13 +207,7 @@ import SwiftUI
             defer { busy = false }
             let storage = try group.shelf()
             do {
-                if let folder = storage as? Folder {
-                    try await folder.erase(contents)
-                } else if let server = storage as? Online {
-                    try await server.erase(contents)
-                } else {
-                    throw Issue.message("Unknown storage.")
-                }
+                try await storage.erase(contents)
             } catch {
                 if activeID == group.id, let records = try? await storage.read() { apply(records) }
                 throw error
@@ -263,7 +226,6 @@ import SwiftUI
             removed = nil
             revisions = [:]
             editorOpen = false
-            disconnected = false
             if let home { await select(home) }
         }
     }
@@ -339,10 +301,7 @@ import SwiftUI
         selected = saved.id
     }
 
-    func open(
-        _ source: Shelf, copyFolder: Bool = false, examples: Bool = false,
-        beforeSwitch: () throws -> Void = {}
-    ) async throws {
+    func open(_ source: Shelf, examples: Bool = false) async throws {
         guard !busy, dirty.isEmpty else {
             throw Issue.message("Finish saving changes before switching workspaces.")
         }
@@ -358,27 +317,6 @@ import SwiftUI
                 }
             }
         }
-        if copyFolder, source is Online, let folder = shelf as? Folder {
-            let originals = try await folder.read()
-            let remote = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.content) })
-            for item in originals {
-                guard
-                    item.id.range(of: "^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,184}\\.md$", options: .regularExpression)
-                        != nil,
-                    item.content.utf16.count <= 512000
-                else {
-                    throw Issue.message("Unsupported online file size or name: " + item.id)
-                }
-                if let existing = remote[item.id], !existing.utf8.elementsEqual(item.content.utf8) {
-                    throw conflict
-                }
-            }
-            for item in originals where remote[item.id] == nil {
-                _ = try await source.save(id: item.id, content: item.content, previous: nil)
-            }
-            records = try await source.read()
-        }
-        try beforeSwitch()
         workspace = UUID()
         timers.values.forEach { $0.cancel() }
         timers = [:]
@@ -387,7 +325,6 @@ import SwiftUI
         removed = nil
         trash = []
         apply(records)
-        disconnected = false
         shelf = source
         filter = nil
         query = ""
@@ -412,10 +349,9 @@ import SwiftUI
         }
     }
 
-    @Published var disconnected = false
     private var reading = false
     func poll() async {
-        guard !busy, !reading, dirty.isEmpty, let source = shelf as? Online,
+        guard !busy, !reading, dirty.isEmpty, !writing, let source = shelf,
             pages.allSatisfy({ revisions[$0.id] != nil })
         else { return }
         let ticket = workspace
@@ -423,12 +359,8 @@ import SwiftUI
         reading = true
         defer { reading = false }
         let snapshot = try? await source.read()
-        guard ticket == workspace, let now = shelf as? Online,
-            now.base == source.base && now.token == source.token
-        else { return }
-        disconnected = snapshot == nil
-        guard let docs = snapshot,
-            !busy, dirty.isEmpty, before == revisions, source.base == now.base, source.token == now.token,
+        guard ticket == workspace, let docs = snapshot,
+            !busy, !writing, dirty.isEmpty, before == revisions,
             pages.allSatisfy({ revisions[$0.id] != nil }),
             docs.contains(where: { revisions[$0.id] != $0.revision }) || docs.count != revisions.count
         else { return }
@@ -443,7 +375,6 @@ import SwiftUI
             let records = try await shelf.read()
             if dirty.isEmpty {
                 apply(records)
-                disconnected = false
             }
         } catch { problem = error.localizedDescription }
     }

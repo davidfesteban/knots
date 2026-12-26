@@ -15,7 +15,7 @@ import Foundation
         try await exercise(restored)
         if let model = ProcessInfo.processInfo.environment["KNOTS_TEST_MODEL"] {
             let answer = try await Intelligence.ask(
-                prompt: "Shorten", source: "Test document", base: model, model: "test", codex: false)
+                prompt: "Shorten", source: "Test document", base: model, model: "test")
             precondition(answer == "Short version")
             print("Local model fixture passed")
         }
@@ -30,49 +30,6 @@ import Foundation
         let docs = try await folder.read()
         precondition(docs.count == 3)
         print("Local Markdown, board moves, conflict handling and external files passed")
-        if let base = ProcessInfo.processInfo.environment["KNOTS_TEST_BASE"] {
-            let token = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            let online = Online(base: try endpoint(base), token: token)
-            try await exercise(online)
-            let lib = Library()
-            try await lib.open(folder)
-            try await lib.open(online, copyFolder: true)
-            precondition(lib.pages.count == 5)
-            let second = Library()
-            try await second.open(online)
-            lib.create(.list)
-            var shopping = lib.current!
-            shopping.title = "Shopping"
-            shopping.rows = [Row(text: "lemons")]
-            lib.update(shopping)
-            await lib.flushAll()
-            precondition(lib.dirty.isEmpty)
-            await second.poll()
-            precondition(second.pages.contains(where: { $0.title == "Shopping" }))
-            let work = Online(base: try endpoint(base), token: token, group: "work")
-            let workDocs = try await work.read()
-            precondition(workDocs.isEmpty)
-            try await exercise(work)
-            let other = Library()
-            try await other.open(work)
-            let item = other.pages.first(where: { $0.id == "travel.list.md" })!
-            await other.discard(item)
-            precondition(other.removed != nil)
-            try await other.loadTrash()
-            precondition(other.trash.count == 1)
-            let main = try await online.read()
-            precondition(main.contains(where: { $0.id == item.id }))
-            try await other.restore(other.trash[0])
-            precondition(other.current?.id == item.id && other.trash.isEmpty)
-            let group = NotebookGroup(name: "Work", address: base, key: "work")
-            let snapshot = try await GroupContents.read(group, from: work)
-            try await work.erase(snapshot)
-            let after = try await work.read()
-            let untouched = try await online.read()
-            precondition(after.isEmpty && main == untouched)
-            print("Swift to Docker sync, folder upload and second device refresh passed")
-        }
     }
 
     @MainActor static func testOnboarding(_ root: URL) async throws {
@@ -167,6 +124,18 @@ import Foundation
         precondition(reopened.problem != nil && reopened.pages.count == 1)
         let text = try String(contentsOf: original, encoding: .utf8)
         precondition(text == "Concurrent change")
+        await reopened.poll()
+        precondition(reopened.current?.source == text)
+        var draft = reopened.current!
+        draft.text = "Local unsaved draft"
+        reopened.update(draft)
+        try "Updated by an agent".write(to: original, atomically: true, encoding: .utf8)
+        await reopened.poll()
+        precondition(reopened.current?.source == draft.source)
+        await reopened.flushAll()
+        precondition(reopened.dirty.contains(draft.id))
+        let remote = try String(contentsOf: original, encoding: .utf8)
+        precondition(remote == "Updated by an agent")
         print("Group default, duplicate names, trash after relaunch and conflicting edits passed")
     }
 

@@ -6,9 +6,6 @@ struct Preferences: View {
     @AppStorage("theme") var theme = Theme.black
     @State private var manage: NotebookGroup?
     @State private var error = ""
-    @State private var base = UserDefaults.standard.string(forKey: "base") ?? ""
-    @State private var model = UserDefaults.standard.string(forKey: "model") ?? ""
-    @State private var key = ""
     @State private var provider = Assistant.Provider.preferred
     var body: some View {
         VStack {
@@ -60,45 +57,23 @@ struct Preferences: View {
                         }
                     }
                 }
-                Section("Writing assistant") {
-                    Picker("Default provider", selection: $provider) {
-                        Assistant.providerOptions
-                    }.pickerStyle(.menu)
-                    #if os(macOS)
-                        if provider == .chat { SubscriptionLogin() }
-                    #endif
-                    Text(
-                        "Open the document menu and choose Edit with AI. Review the proposed Markdown before saving."
-                    ).font(.caption)
-                    if provider == .api {
-                        TextField("OpenAI-compatible base URL ending in /v1", text: $base)
-                        TextField("Model ID", text: $model)
-                        SecureField("API key (optional)", text: $key)
-                        Text(
-                            "API usage may incur separate charges. Leave the key blank to use the saved key for this address."
-                        ).font(.caption)
+                #if os(macOS)
+                    MCPSettings()
+                    Section("Writing assistant") {
+                        Picker("Local model", selection: $provider) {
+                            Assistant.providerOptions
+                        }.onChange(of: provider) { _, value in
+                            UserDefaults.standard.set(value.rawValue, forKey: "aiProvider")
+                        }
+                        Text("Use Edit with AI in a document’s menu to preview a change before applying it.")
                     }
-                    Button("Save assistant") {
-                        do {
-                            if provider == .api {
-                                if !base.isEmpty || !key.isEmpty { _ = try endpoint(base) }
-                                if !key.isEmpty { try Vault.set("ai:" + base, key) }
-                            }
-                            let defaults = UserDefaults.standard
-                            defaults.set(base, forKey: "base")
-                            defaults.set(model, forKey: "model")
-                            defaults.set(provider.rawValue, forKey: "aiProvider")
-                            dismiss()
-                        } catch { self.error = error.localizedDescription }
-                    }
-                }
+                #endif
             }.formStyle(.grouped).autocorrectionDisabled()
                 #if os(iOS)
                     .textInputAutocapitalization(.never)
                 #endif
             if !error.isEmpty { Text(error).foregroundStyle(.red).padding() }
         }
-        .onChange(of: base) { _, _ in key = "" }
         .sheet(item: $manage) { GroupOptions(group: $0).environmentObject(library) }
         .preferredColorScheme(theme.palette.dark ? .dark : .light).tint(theme.palette.accent)
         .disabled(library.busy).interactiveDismissDisabled(library.busy)
@@ -109,31 +84,39 @@ struct Preferences: View {
 }
 
 #if os(macOS)
-    struct SubscriptionLogin: View {
-        @State private var status = "Checking Codex sign-in…"
-        @State private var running = false
+    private struct MCPSettings: View {
+        @AppStorage(LocalMCP.enabledKey) private var enabled = false
+        @State private var copied = false
         var body: some View {
-            VStack(alignment: .leading, spacing: 6) {
-                Label(
-                    status,
-                    systemImage: status == "Signed in with ChatGPT"
-                        ? "checkmark.circle.fill" : "person.crop.circle")
-                Text("Uses Codex on this Mac and your ChatGPT allowance.").font(.caption).foregroundStyle(
-                    .secondary)
-                if status == "Codex CLI is unavailable." {
-                    Link(
-                        "Install Codex CLI",
-                        destination: URL(string: "https://developers.openai.com/codex/cli/")!)
-                } else if status != "Signed in with ChatGPT" {
-                    Button(running ? "Continue in your browser…" : "Sign in with ChatGPT on this Mac") {
-                        Task {
-                            running = true
-                            status = await Task.detached { Intelligence.signIn() }.value
-                            running = false
+            Section("Local MCP") {
+                HStack {
+                    Toggle("Enable local MCP", isOn: $enabled).toggleStyle(.switch).tint(.purple)
+                    Spacer()
+                    if enabled {
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            copied = NSPasteboard.general.setString(LocalMCP.setup, forType: .string)
+                        } label: {
+                            Label(
+                                copied ? "Copied" : "Copy agent instructions",
+                                systemImage: copied ? "checkmark" : "doc.on.doc")
                         }
-                    }.disabled(running || status.hasPrefix("Checking"))
+                        .buttonStyle(.bordered)
+                    }
                 }
-            }.task { status = await Task.detached { Intelligence.subscriptionStatus() }.value }
+                Text(
+                    "Any local program running as you can use MCP to read, create, edit and move documents to Trash in every linked folder, including folders added later. Changes are immediate, even when Knots is closed. An agent may send content to its provider."
+                ).font(.callout).foregroundStyle(.secondary)
+                if enabled {
+                    Text("Paste this into a trusted agent on this Mac. Copy again if you move the app.")
+                        .fontWeight(.medium)
+                    Text(verbatim: LocalMCP.setup).font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }.onChange(of: enabled) { _, _ in
+                copied = false
+                UserDefaults.standard.synchronize()
+            }
         }
     }
 #endif

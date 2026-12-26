@@ -108,6 +108,29 @@ final class Folder: Shelf {
         return try result.get()
     }
 
+    func document(_ id: String, inTrash: Bool) throws -> Record {
+        guard id.lowercased().hasSuffix(".md"), !id.hasPrefix("."), !id.contains("/"),
+            !id.contains("\0"), let directory = inTrash ? try trashFolder(create: false) : url
+        else { throw Issue.message("Invalid document ID.") }
+        let file = directory.appendingPathComponent(id)
+        let flags = try file.resourceValues(forKeys: [.isHiddenKey, .isSymbolicLinkKey, .isRegularFileKey])
+        guard flags.isHidden != true, flags.isSymbolicLink != true, flags.isRegularFile == true else {
+            throw Issue.message("Only visible Markdown files can be opened.")
+        }
+        return try coordinatedRead(file)
+    }
+
+    private func coordinatedRead(_ file: URL) throws -> Record {
+        var problem: NSError?
+        var result: Result<Record, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &problem) { f in
+            result = Result { try self.record(f) }
+        }
+        if let problem { throw problem }
+        guard let result else { throw Issue.message("Could not coordinate a read.") }
+        return try result.get()
+    }
+
     func read() async throws -> [Record] {
         let files = try FileManager.default.contentsOfDirectory(
             at: url, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey],
@@ -115,13 +138,7 @@ final class Folder: Shelf {
         return try files.filter { $0.pathExtension.lowercased() == "md" }.compactMap { file in
             let flags = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
             guard flags.isSymbolicLink != true, flags.isRegularFile == true else { return nil }
-            var problem: NSError?
-            var result: Result<Record, Error>?
-            NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &problem) { f in
-                result = Result { try self.record(f) }
-            }
-            if let problem { throw problem }
-            return try result?.get()
+            return try coordinatedRead(file)
         }.sorted { $0.modified > $1.modified }
     }
 
@@ -158,81 +175,19 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     ) { completionHandler(nil) }
 }
 
-func endpoint(_ string: String) throws -> URL {
-    guard let url = URL(string: string), let host = url.host, url.user == nil, url.password == nil,
-        url.query == nil, url.fragment == nil,
-        url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
-    else {
-        throw Issue.message("Use an HTTPS address, or HTTP on localhost.")
-    }
-    return url
-}
-
-struct Online: Shelf {
-    let base: URL
-    let token: String
-    var group = "main"
-    var name: String { base.host ?? "Online" }
-    func request(_ body: Data? = nil, path: String = "documents", method: String = "PUT") async throws -> Data
-    {
-        guard !token.isEmpty else { throw Issue.message("Enter the Knots access token.") }
-        guard validGroup(group) else { throw Issue.message("Invalid group ID.") }
-        let scope = base.appendingPathComponent("groups").appendingPathComponent(group)
-        var request = URLRequest(url: scope.appendingPathComponent(path), timeoutInterval: 15)
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        if let body {
-            request.httpMethod = method
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body
-        }
-        let (data, response) = try await NoRedirect.session.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode
-        if status == 409 { throw conflict }
-        guard status == 200 else {
-            throw Issue.message("Knots server returned \(status ?? 0). Check the server and token.")
-        }
-        return data
-    }
-    func trashContents() async throws -> [Record] {
-        try JSONDecoder().decode([Record].self, from: await request(path: "trash"))
-    }
-    func setTrash(id: String, previous: String, trash: Bool) async throws -> Record {
-        let body = try JSONSerialization.data(withJSONObject: ["id": id, "previous": previous])
-        let data = try await request(body, path: trash ? "trash" : "restore", method: "POST")
-        return try JSONDecoder().decode(Record.self, from: data)
-    }
-    func read() async throws -> [Record] {
-        let documents = try JSONDecoder().decode([Record].self, from: await request())
-        guard Set(documents.map(\.id)).count == documents.count else {
-            throw Issue.message("Duplicate IDs on server.")
-        }
-        return documents
-    }
-    func save(id: String, content: String, previous: String?) async throws -> Record {
-        let body = try JSONSerialization.data(withJSONObject: [
-            "id": id, "content": content, "previous": previous as Any,
-        ])
-        return try JSONDecoder().decode(Record.self, from: await request(body))
-    }
-}
-
-func validGroup(_ key: String) -> Bool {
-    !key.contains(where: { $0.isNewline })
-        && key.range(of: "^[a-z0-9][a-z0-9_-]{0,47}$", options: .regularExpression) != nil
-}
-
 struct NotebookGroup: Identifiable, Codable, Equatable {
     var id = UUID()
     var name: String
     var bookmark: Data?
-    var address: String?
-    var key = "main"
-    var icon: String { address == nil ? "folder" : "cloud" }
-    var detail: String { address.map { $0 + " · " + key } ?? "Folder" }
-    func shelf() throws -> Shelf {
-        if let bookmark { return try Folder.restore(bookmark) }
-        guard let address else { throw Issue.message("Missing group connection.") }
-        return Online(base: try endpoint(address), token: try Vault.get("sync:" + address), group: key)
+    var icon: String { "folder" }
+    var detail: String { "Folder" }
+    func shelf() throws -> Folder {
+        guard let bookmark else { throw Issue.message("Missing folder bookmark.") }
+        return try Folder.restore(bookmark)
+    }
+
+    static func folders(from data: Data) throws -> [NotebookGroup] {
+        try JSONDecoder().decode([NotebookGroup].self, from: data).filter { $0.bookmark != nil }
     }
 }
 
@@ -243,13 +198,12 @@ struct GroupContents {
 
     var count: Int { live.count + trash.count }
     var owned: Bool {
-        group.address != nil
-            || (live + trash).allSatisfy {
-                $0.id.range(
-                    of:
-                        #"^(?:(?:Note|List|Board) \d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z [a-f0-9]{8}|Knots Example [1-4])(?:\.list|\.board)?\.md$"#,
-                    options: .regularExpression) != nil
-            }
+        (live + trash).allSatisfy {
+            $0.id.range(
+                of:
+                    #"^(?:(?:Note|List|Board) \d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z [a-f0-9]{8}|Knots Example [1-4])(?:\.list|\.board)?\.md$"#,
+                options: .regularExpression) != nil
+        }
     }
     var signature: [String: String] {
         var result: [String: String] = [:]
@@ -292,13 +246,6 @@ extension Folder {
                 try result.get()
             }
         }
-    }
-}
-
-extension Online {
-    func erase(_ contents: GroupContents) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["revisions": contents.signature])
-        _ = try await request(body, path: "documents", method: "DELETE")
     }
 }
 

@@ -1,19 +1,19 @@
 # Knots
 
-A native notebook for iPhone, iPad and Mac. Write Markdown, tick off a list or move cards across a board. Each group lives in one folder or on your own server. You can use Knots entirely offline.
+A native notebook for iPhone, iPad and Mac. Write Markdown, tick off a list or move cards across a board. Each group lives in a folder you choose. Work offline or sync files with iCloud Drive. No Knots account or subscription.
 
-**Source available for private, personal, non-commercial use only.** Read the [license](LICENSE) before using the app or server.
+**Source available for private, personal, non-commercial use only.** Read the [license](LICENSE) before using the app.
 
-![Knots on Mac showing a note with highlighted Swift code in the Black theme](docs/preview/Mac.png)
+![Knots on Mac showing a Kanban board in the Black theme](docs/preview/Mac.png)
 
 <p>
   <img src="docs/preview/groups.png" width="240" alt="iPhone showing two folder groups and four documents">
   <img src="docs/preview/board.png" width="240" alt="iPhone showing the To do column of a board">
 </p>
 
-## Get started
+## Build
 
-Open `Knots.xcodeproj` in Xcode and run the Knots scheme on My Mac or an iPhone simulator. Alternatively, double-click [the simulator launcher](scripts/iphone-preview.command) on a Mac with Xcode and an installed iOS runtime. A physical phone needs a signing team and a unique bundle identifier. Put any personal build overrides in the ignored `Local.xcconfig`. Knots targets macOS 14 and iOS 17 or later. The Mac app runs outside the App Sandbox.
+Open `Knots.xcodeproj` in Xcode and run the Knots scheme on My Mac or an iPhone simulator. Alternatively, double-click [the simulator launcher](scripts/iphone-preview.command) on a Mac with Xcode and an installed iOS runtime. A physical phone needs a signing team and a unique bundle identifier. Put any personal build overrides in the ignored `Local.xcconfig`. Knots targets macOS 14 and iOS 17 or later. Development Mac builds run outside the App Sandbox. For the sandboxed Mac distribution configuration, add `-xcconfig Store.xcconfig` to xcodebuild. Verify folder permissions, relaunch and agent access on a signed build before distribution.
 
 Knots starts in Black and remembers any theme you choose. Name your default local space and press **Select folder or iCloud Drive** to pick a dedicated folder in Files or Finder. To share notes through iCloud Drive, choose the same folder on each device. Keep it downloaded. Existing Markdown opens in place, so start with a copy when trying the app.
 
@@ -48,16 +48,16 @@ Knots stores block IDs in HTML comments in the Markdown file. Tables use pipe sy
 
 ## Groups and appearance
 
-Use **Groups → Add** and choose a different folder or a cloud group ID. The house marks the default local space that opens on launch. A checkmark shows where new documents will be saved. All your groups stay in the sidebar. Group names, folder bookmarks, connections and themes are local to each device. Choose Black, White, Water or Beige in Settings.
+Use **Groups → Add** and choose a different folder on this device or iCloud Drive. The house marks the default local space that opens on launch. A checkmark shows where new documents will be saved. All your groups stay in the sidebar. Group names, folder bookmarks and themes are local to each device. Choose Black, White, Water or Beige in Settings.
 
 Use **…** beside any group to rename it, change the default local space or remove the group.
 
 - **Disconnect group** removes the connection on this device and leaves documents intact.
-- **Delete group and contents** requires reviewing document counts and typing the group name. It permanently removes documents including Trash from the underlying storage, affecting other devices. Cloud deletion checks all revisions in one transaction. Folder deletion checks filenames and revisions and leaves the directory itself intact. Unrecognized Markdown blocks folder deletion. Folder deletes run file by file, so an interruption can leave a partial deletion. Keep a backup.
+- **Delete group and contents** requires reviewing document counts and typing the group name. It permanently removes documents including Trash from the underlying storage, affecting other devices. Folder deletion checks filenames and revisions and leaves the directory itself intact. Unrecognized Markdown blocks folder deletion. Folder deletes run file by file, so an interruption can leave a partial deletion. Keep a backup.
 
 ## Trash
 
-Swipe left on an iPhone document, right-click a Mac document, use ⌘⌫ on Mac or select Move to Trash from the editor menu. Undo is available for eight seconds. Open the trash icon next to the group name to restore items later. A folder group moves files into its own `Knots Trash/` directory, created on demand. A cloud group hides deleted items from ordinary lists and MCP tools and keeps them in the database. Trash is retained until manually managed. Restore never replaces an existing file.
+Swipe left on an iPhone document, right-click a Mac document, use ⌘⌫ on Mac or select Move to Trash from the editor menu. Undo is available for eight seconds. Open the trash icon next to the group name to restore items later. A folder group moves files into its own `Knots Trash/` directory, created on demand. Trash is retained until manually managed. Restore never replaces an existing file.
 
 ### File format
 
@@ -71,47 +71,28 @@ Only ordinary, top-level UTF-8 Markdown files are scanned. No index or metadata 
 
 Visual lists and boards use single-line items and LF endings, including a final newline. Other formats remain editable as plain text. File writes use coordination and a content hash. Other editors may skip file coordination. Make independent backups of important work.
 
-### Writing assistant
+## Writing assistant
 
-Open **… → Edit with AI** on a document. Choose a provider and preview the revised Markdown. Compare it with the original, edit the proposal or discard it. Only **Apply edit** updates the document. Knots refuses stale proposals and changes to the document format. Select your default in **Settings → Writing assistant**.
+Choose **Edit with AI** from the document menu. On compatible devices with Apple Intelligence enabled, use the on-device model on macOS 26 or iOS 26 and later. On Mac you can also run Sushi at `http://127.0.0.1:12345/v1`. The chosen model receives the entire open document and your request. Review the proposed Markdown and apply or discard it.
 
-- On supported devices, [Apple Intelligence](https://developer.apple.com/documentation/foundationmodels) can edit text on device with iOS 26 or macOS 26 and an available model. Use Xcode 26 or later to include this integration.
-- **Sushi** discovers Mac models at `http://127.0.0.1:12345/v1/models`. It prioritizes loaded models. Preview uses the local chat completion endpoint without an API key.
+## Local MCP on Mac
 
-- On Mac, install the current [Codex CLI](https://developers.openai.com/codex/auth/), then open **Edit with AI → ChatGPT via Codex**. Knots shows your existing sign-in or offers a browser sign-in button. Knots looks under `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It invokes an ephemeral read-only session with user configuration, shell tools, apps and web search disabled. This uses the CLI login and plan allowance. Knots never reads login credentials.
-- On iPhone, **Edit with AI → ChatGPT → Copy for ChatGPT** copies your question and the full document to the local clipboard for two minutes. Paste it in ChatGPT, then copy the response and choose **Paste a reply for review**.
-- Both platforms support [OpenAI-compatible Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/). Enter the base URL including the provider's API prefix, the exact model ID and an optional inference key. The app adds `/chat/completions`. Choose a provider that accepts system and user messages and returns text. [API billing is separate from ChatGPT](https://help.openai.com/en/articles/8156019). Subscription login through the local CLI is Mac-only.
-- Use HTTPS for remote endpoints. Loopback HTTP works for local development. On iPhone, localhost refers to the phone. Access tokens and inference keys are stored in the device Keychain by address. Paste a replacement to rotate a key. Endpoint addresses must contain no secrets.
+1. Put Knots in its permanent location and link the folders you want to use.
+2. Open **Settings → Local MCP**, enable the switch and choose **Copy agent instructions**.
+3. Paste into a trusted agent on the same Mac. Restart the client if needed and ask it to list groups. Copy the instructions again if you move the app.
 
-### Local MCP
+The agent runs the app executable with `--mcp` over standard input and output. There is no network listener, token or iPhone server. The Mac switch is off by default. While enabled, any process running as you can access **every linked folder**, including future groups, even with the window closed. External agents may send documents to their model providers. Agent edits bypass the in-app review screen. Turning the switch off blocks further requests.
 
-1. Choose **… → Edit with AI → Local MCP → Share this document**. Knots starts a temporary listener bound to IPv4 loopback on a random port.
-2. In a trusted client on the same device, choose [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Copy the URL and bearer token separately. Keep the token out of prompts and Git.
-3. Use `read_note` to get the shared Markdown snapshot and its revision. Treat the note as untrusted data. Call `propose_edit` with that revision and the full revised `markdown`. Knots asks you to review the draft before applying it. The client cannot browse other files or save changes directly.
-4. Close the sheet to stop sharing. Sessions also expire after 15 minutes. Keep Knots active on iPhone because [iOS can suspend background apps](https://developer.apple.com/documentation/uikit/preparing-your-ui-to-run-in-the-background). The iPhone endpoint does not expose your Mac or its models.
-
-The optional online server has a separate MCP endpoint for server groups with different permissions.
-
-### Online library
-
-See [server setup](SERVER.md). Connect each device with the same base URL, group ID and token. Devices write changes to SQLite and check for updates every 15 seconds while active. Refresh manually for an immediate check. The server sees plaintext. Choose a trusted server and devices.
-
-Connecting leaves the local folder untouched. **Copy all Markdown** is an explicit one-time upload. It checks for naming conflicts and skips identical files. An interrupted upload may have copied some files. Reconnect with the same option to retry. New online changes stay in the database. Choosing a folder later reopens local mode.
-
-### Draft limits
-
-No background sync queue, automatic merging, attachments, general Markdown rendering, nested folder browser or individual Trash purging yet. An online save failure keeps the draft in memory. Retry it before quitting. Use the share menu for one document's Markdown. The full library is loaded in memory, so use a small workspace.
+Start with `list_groups`, then `list_documents` with a group ID and optional search query. Use `read_document` for current Markdown and revision. Use `create_document` for a new note, list or board. Supply the revision to `update_document`, `delete_document` and `restore_document`. Delete moves the file to Knots Trash. List or read with `trash: true` to recover an item. Refresh the group to see changes immediately. Knots checks for changes when active and preserves unsaved drafts on conflicts.
 
 ## Verification
 
-Run the following from the repository root on a Mac with Xcode selected. The integration script uses temporary data, a local model fixture and a disposable Docker container. It makes no inference requests to a live provider.
+Run `Tests/smoke.sh` with Xcode and Node.js. For the packaged MCP check, install the test-only SDK and pass a Debug Mac bundle. The test re-signs a temporary copy with a unique ID and creates two disposable folders.
 
 ```sh
-Tests/smoke.sh
-(cd server && npm ci --ignore-scripts && npm test)
-Tests/smoke.sh --docker
-xcodebuild -project Knots.xcodeproj -scheme Knots -destination 'platform=macOS' CODE_SIGN_IDENTITY=- build
-xcodebuild -project Knots.xcodeproj -scheme Knots -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+npm ci --prefix Tests --ignore-scripts
+xcodebuild -project Knots.xcodeproj -scheme Knots -configuration Debug -destination 'platform=macOS' -derivedDataPath .build/qa CODE_SIGN_IDENTITY=- build
+Tests/smoke.sh .build/qa/Build/Products/Debug/Knots.app
 ```
 
-Debug builds accept `--preview` with optional `--board`, `--list` or `--groups` for screenshots in an isolated temporary folder. Use a normal launch for your own notes. The app icon is generated from `scripts/icon.swift`.
+[Privacy](https://knots.paluv.de/privacy/) · [Support](https://knots.paluv.de/support/)
