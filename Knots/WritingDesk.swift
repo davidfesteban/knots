@@ -145,9 +145,10 @@ struct WritingDesk: View {
                 Text(block.steps.joined(separator: " → ")).textSelection(.enabled)
             case .prose: EmptyView()
             }
-        }.padding(14).background(palette.card, in: RoundedRectangle(cornerRadius: 17))
-            .overlay(RoundedRectangle(cornerRadius: 17).stroke(palette.muted.opacity(0.18)))
-            .padding(1)
+        }.padding(14).panel(
+            palette, fill: palette.retro ? palette.wash : palette.card, radius: 17, stroke: 0.18
+        )
+        .padding(1)
     }
 
     private var tools: some View {
@@ -172,9 +173,10 @@ struct WritingDesk: View {
                             }.accessibilityLabel("Add " + kind.rawValue)
                         }
                     }
-                }.padding(.horizontal, 5).background(palette.card, in: RoundedRectangle(cornerRadius: 17))
-                    .overlay(RoundedRectangle(cornerRadius: 17).stroke(palette.muted.opacity(0.24)))
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }.padding(.horizontal, 5).panel(
+                    palette, fill: palette.retro ? palette.wash : palette.card, radius: 17, stroke: 0.24
+                )
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             VStack(spacing: 0) {
                 Button {
@@ -192,13 +194,14 @@ struct WritingDesk: View {
                 } label: {
                     Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).rotationEffect(
                         .degrees(panel == .insert ? 45 : 0)
-                    ).frame(width: 38, height: 38).background(palette.accent, in: Circle()).foregroundStyle(
-                        palette.onAccent
-                    )
-                    .frame(width: 44, height: 44)
+                    ).frame(width: 38, height: 38).panel(palette, fill: palette.accent, radius: 20)
+                        .foregroundStyle(
+                            palette.onAccent
+                        )
+                        .frame(width: 44, height: 44)
                 }.accessibilityLabel(panel == .insert ? "Close insert menu" : "Insert block")
-            }.padding(3).background(palette.card, in: Capsule()).overlay(
-                Capsule().stroke(palette.muted.opacity(0.24)))
+            }.padding(3).panel(
+                palette, fill: palette.retro ? palette.wash : palette.card, radius: 50, stroke: 0.24)
         }.foregroundStyle(palette.ink).buttonStyle(.plain).shadow(
             color: .black.opacity(0.13), radius: 7, y: 3
         )

@@ -52,6 +52,9 @@ struct Mark: View {
                 dispatchMain()
             }
         #endif
+        if UserDefaults.standard.string(forKey: "theme") == "Beige" {
+            UserDefaults.standard.set(Theme.retro.rawValue, forKey: "theme")
+        }
         Knots.main()
     }
 }
@@ -264,7 +267,10 @@ struct Root: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Mark()
-                Text("Knots").font(.system(size: 30, weight: .semibold, design: .serif))
+                Text("Knots").font(
+                    palette.retro
+                        ? .system(size: 23, weight: .bold, design: .monospaced)
+                        : .system(size: 30, weight: .semibold, design: .serif))
                 Spacer()
                 Button {
                     Task { await library.refresh() }
@@ -277,7 +283,7 @@ struct Root: View {
                 } label: {
                     Image(systemName: "slider.horizontal.3").frame(width: 32, height: 38)
                 }.accessibilityLabel("Settings")
-            }
+            }.titleStrip(palette)
             HStack {
                 Image(systemName: "magnifyingglass")
                 TextField("Search this group", text: $library.query).textFieldStyle(.plain)
@@ -288,7 +294,7 @@ struct Root: View {
                         Image(systemName: "xmark.circle.fill")
                     }
                 }
-            }.padding(11).background(palette.card, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(
+            }.padding(11).panel(palette, fill: palette.card, radius: 12, inset: true).foregroundStyle(
                 palette.muted)
             HStack(spacing: 3) {
                 ForEach([Kind?.none, .note, .list, .board], id: \.self) { k in
@@ -298,7 +304,9 @@ struct Root: View {
                         Text(k.map { $0.name + "s" } ?? "All").font(.subheadline.weight(.medium))
                             .padding(.vertical, 8).frame(maxWidth: .infinity)
                             .foregroundStyle(library.filter == k ? palette.onAccent : palette.muted)
-                            .background(library.filter == k ? palette.accent : Color.clear, in: Capsule())
+                            .panel(
+                                palette, fill: library.filter == k ? palette.accent : Color.clear, radius: 50,
+                                inset: library.filter == k)
                     }
                 }
             }
@@ -329,13 +337,17 @@ struct Root: View {
                             Text(kind.name).font(.subheadline.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 11).contentShape(Rectangle())
+                        .panel(palette, fill: .clear, radius: 0)
                     }.accessibilityLabel("New " + kind.name)
                     if kind != .board { Divider().frame(height: 30).background(.white.opacity(0.28)) }
                 }
-            }.foregroundStyle(palette.onAccent).background(
-                palette.accent, in: RoundedRectangle(cornerRadius: 17))
+            }.foregroundStyle(palette.retro ? palette.ink : palette.onAccent).background(
+                palette.retro ? palette.wash : palette.accent,
+                in: RoundedRectangle(cornerRadius: palette.retro ? 0 : 17))
         }
-        .buttonStyle(.plain).padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
-        .background(Backdrop())
+        .buttonStyle(.plain).padding(.horizontal, palette.retro ? 7 : 18).padding(
+            .top, palette.retro ? 6 : 18
+        ).padding(.bottom, palette.retro ? 7 : 14)
+        .desktopWindow(palette)
     }
 }

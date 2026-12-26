@@ -48,7 +48,11 @@ Knots stores block IDs in HTML comments in the Markdown file. Tables use pipe sy
 
 ## Groups and appearance
 
-Use **Groups → Add** and choose a different folder on this device or iCloud Drive. The house marks the default local space that opens on launch. A checkmark shows where new documents will be saved. All your groups stay in the sidebar. Group names, folder bookmarks and themes are local to each device. Choose Black, White, Water or Beige in Settings.
+Use **Groups → Add** and choose a different folder on this device or iCloud Drive. The house marks the default local space that opens on launch. A checkmark shows where new documents will be saved. All your groups stay in the sidebar. Group names, folder bookmarks and themes are local to each device. Choose Black, White, Water or Retro 98 in Settings.
+
+Retro 98 replaces Beige. Existing Beige selections move to Retro 98 on launch. It uses teal window surrounds, navy title bars and beveled controls. The default stays Black.
+
+![Retro 98 board on Mac](docs/preview/Retro98.png)
 
 Use **…** beside any group to rename it, change the default local space or remove the group.
 

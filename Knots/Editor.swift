@@ -32,7 +32,7 @@ struct Editor: View {
                     }.accessibilityLabel("Back")
                 #endif
                 Label(page.kind.name, systemImage: page.kind.icon).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(palette.hue(page.kind))
+                    .foregroundStyle(palette.retro ? palette.onAccent : palette.hue(page.kind))
                 Spacer()
                 Circle().fill(palette.muted).frame(width: 6, height: 6)
                     .opacity(library.dirty.contains(page.id) ? 1 : 0)
@@ -77,12 +77,16 @@ struct Editor: View {
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
                     "More options")
-            }.padding(.bottom, 19)
+            }.titleStrip(palette).padding(.bottom, 19)
             if page.raw {
                 Text(page.title).font(.title2.bold())
             } else {
                 TextField("Untitled " + page.kind.rawValue, text: $page.title)
-                    .font(.system(size: 33, weight: .semibold, design: .serif)).focused(
+                    .font(
+                        palette.retro
+                            ? .system(size: 27, weight: .bold, design: .monospaced)
+                            : .system(size: 33, weight: .semibold, design: .serif)
+                    ).focused(
                         $focus, equals: .title
                     ).textFieldStyle(.plain)
                     .onSubmit {
@@ -118,8 +122,9 @@ struct Editor: View {
                                                 .horizontal, 14
                                             ).padding(.vertical, 10)
                                                 .foregroundStyle(active ? palette.onAccent : palette.muted)
-                                                .background(
-                                                    active ? palette.accent : palette.wash, in: Capsule())
+                                                .panel(
+                                                    palette, fill: active ? palette.accent : palette.wash,
+                                                    radius: 50, inset: active)
                                         }
                                     }
                                 }
@@ -147,12 +152,16 @@ struct Editor: View {
             case .list: checklist
             case .note:
                 Divider().padding(.vertical, 12)
-                WritingDesk(source: $page.text, palette: palette, focusBody: focus == .body)
+                WritingDesk(source: $page.text, palette: palette, focusBody: focus == .body).padding(
+                    palette.retro ? 9 : 0
+                ).panel(palette, fill: palette.retro ? palette.card : .clear, radius: 0, inset: true)
             }
         }
-        .buttonStyle(.plain).padding(.horizontal, margin).padding(.vertical, 18)
+        .buttonStyle(.plain).padding(.horizontal, palette.retro ? 12 : margin).padding(
+            .vertical, palette.retro ? 10 : 18
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Backdrop())
+        .desktopWindow(palette)
         .alert(column == nil ? "New column" : "Rename column", isPresented: $naming) {
             TextField("Column name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -221,7 +230,11 @@ struct Editor: View {
                             Button {
                                 row.checked.toggle()
                             } label: {
-                                Image(systemName: row.checked ? "checkmark.circle.fill" : "circle").font(
+                                Image(
+                                    systemName: palette.retro
+                                        ? (row.checked ? "checkmark.square.fill" : "square")
+                                        : (row.checked ? "checkmark.circle.fill" : "circle")
+                                ).font(
                                     .system(size: 23)
                                 )
                                 .foregroundStyle(row.checked ? palette.accent : palette.muted)
@@ -270,9 +283,11 @@ struct Editor: View {
         let color: Color = [palette.warm, palette.cool, palette.accent][index % 3]
         return VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
-                Circle().fill(color).frame(width: 9, height: 9)
+                if !palette.retro { Circle().fill(color).frame(width: 9, height: 9) }
                 Text(lane.title).font(.headline).lineLimit(1)
-                Text("\(lane.cards.count)").font(.caption.weight(.medium)).foregroundStyle(color).padding(
+                Text("\(lane.cards.count)").font(.caption.weight(.medium)).foregroundStyle(
+                    palette.retro ? palette.onAccent : color
+                ).padding(
                     .horizontal, 7
                 ).padding(.vertical, 3).background(color.opacity(0.1), in: Capsule())
                 Spacer()
@@ -285,7 +300,7 @@ struct Editor: View {
                     Image(systemName: "ellipsis").frame(width: 25, height: 30)
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
                     "Edit column")
-            }.padding(.horizontal, 4)
+            }.padding(.horizontal, 4).titleStrip(palette)
             ForEach(lane.cards) { card in
                 HStack(spacing: 5) {
                     Button {
@@ -313,7 +328,7 @@ struct Editor: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
                         "Move card")
                 }
-                .padding(13).background(palette.card, in: RoundedRectangle(cornerRadius: 13))
+                .padding(13).panel(palette, fill: palette.card, radius: 13, inset: true)
                 .shadow(color: .black.opacity(0.055), radius: 3, y: 2).draggable(
                     card.id.uuidString)
             }
@@ -327,7 +342,7 @@ struct Editor: View {
                     } label: {
                         Image(systemName: "plus.circle.fill").foregroundStyle(palette.accent).font(.title2)
                     }
-                }.padding(12).background(palette.card, in: RoundedRectangle(cornerRadius: 12))
+                }.padding(12).panel(palette, fill: palette.card, radius: 12, inset: true)
             } else {
                 Button {
                     add(lane)
@@ -339,7 +354,9 @@ struct Editor: View {
                 }
             }
         }
-        .padding(12).background(color.opacity(0.065), in: RoundedRectangle(cornerRadius: 19))
+        .padding(palette.retro ? 6 : 12).panel(
+            palette, fill: palette.retro ? palette.wash : color.opacity(0.065), radius: 19
+        )
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first.flatMap(UUID.init(uuidString:)) else { return false }
             page.move(id, to: lane.id)

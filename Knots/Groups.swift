@@ -28,7 +28,13 @@ struct GroupBar: View {
                                     if !current { Task { await library.select(group) } }
                                 } label: {
                                     HStack {
-                                        Image(systemName: group.icon).frame(width: 20)
+                                        Image(systemName: theme == .retro ? "folder.fill" : group.icon).frame(
+                                            width: 20
+                                        )
+                                        .foregroundStyle(
+                                            theme == .retro
+                                                ? Color.yellow
+                                                : (current ? theme.palette.accent : theme.palette.ink))
                                         Text(group.name).fontWeight(current ? .semibold : .regular).lineLimit(
                                             1)
                                         if group.id == library.defaultID {
@@ -48,9 +54,10 @@ struct GroupBar: View {
                                 .accessibilityLabel("Manage " + group.name)
                             }.padding(.horizontal, 9)
                                 .foregroundStyle(current ? theme.palette.accent : theme.palette.ink)
-                                .background(
-                                    current ? theme.palette.accent.opacity(0.12) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 11)
+                                .panel(
+                                    theme.palette,
+                                    fill: current ? theme.palette.accent.opacity(0.12) : .clear, radius: 11,
+                                    inset: current
                                 )
                                 .id(group.id)
                         }
@@ -81,7 +88,8 @@ struct DocumentList: View {
     var palette: Palette { theme.palette }
 
     @ViewBuilder func row(_ page: Page) -> some View {
-        let color = palette.hue(page.kind)
+        let highlighted = palette.retro && library.selected == page.id
+        let color = highlighted ? palette.onAccent : palette.hue(page.kind)
         Button {
             library.selected = page.id
             library.editorOpen = true
@@ -89,10 +97,13 @@ struct DocumentList: View {
             HStack(spacing: 12) {
                 Image(systemName: page.kind.icon).font(.system(size: 17, weight: .medium))
                     .frame(width: 36, height: 38).foregroundStyle(color)
-                    .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
+                    .background(
+                        color.opacity(0.11), in: RoundedRectangle(cornerRadius: palette.retro ? 0 : 10))
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(page.label).font(.body.weight(.semibold))
-                    Text(page.summary).font(.subheadline).foregroundStyle(palette.muted)
+                    Text(page.label).font(.body.weight(.semibold)).foregroundStyle(
+                        highlighted ? palette.onAccent : palette.ink)
+                    Text(page.summary).font(.subheadline).foregroundStyle(
+                        highlighted ? palette.onAccent : palette.muted)
                 }.lineLimit(1)
                 Spacer(minLength: 0)
                 if library.dirty.contains(page.id) {
@@ -116,7 +127,11 @@ struct DocumentList: View {
                 List {
                     ForEach(library.visible) { page in
                         row(page)
-                            .background(palette.card, in: RoundedRectangle(cornerRadius: 14))
+                            .panel(
+                                palette,
+                                fill: palette.retro && library.selected == page.id
+                                    ? palette.accent : palette.card, radius: 14, inset: true
+                            )
 
                             .listRowBackground(Color.clear).listRowSeparator(.hidden)
                             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -129,10 +144,11 @@ struct DocumentList: View {
                     LazyVStack(spacing: 7) {
                         ForEach(library.visible) { page in
                             row(page)
-                                .background(
-                                    library.selected == page.id ? palette.accent.opacity(0.13) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 14)
-                                )
+                                .panel(
+                                    palette,
+                                    fill: library.selected == page.id
+                                        ? palette.accent.opacity(palette.retro ? 1 : 0.13)
+                                        : (palette.retro ? palette.card : .clear), radius: 14, inset: true)
 
                         }
                     }
