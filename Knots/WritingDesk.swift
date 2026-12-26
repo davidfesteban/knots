@@ -142,21 +142,7 @@ struct WritingDesk: View {
                     }
                 }
             case .diagram:
-                ForEach(block.steps.indices, id: \.self) { index in
-                    if index > 0 {
-                        Image(systemName: "arrow.down").frame(maxWidth: .infinity).foregroundStyle(
-                            palette.muted)
-                    }
-                    TextField("Step", text: value.steps[index]).textFieldStyle(.plain)
-                        .multilineTextAlignment(.center).font(.body.weight(.medium)).padding(11)
-                        .background(palette.cool.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-                }
-                HStack {
-                    Button("Add step", systemImage: "plus") { value.wrappedValue.steps.append("") }.disabled(
-                        block.steps.count >= 100)
-                    Button("Remove last") { value.wrappedValue.steps.removeLast() }.disabled(
-                        block.steps.count < 2)
-                }.font(.caption)
+                Text(block.steps.joined(separator: " → ")).textSelection(.enabled)
             case .prose: EmptyView()
             }
         }.padding(14).background(palette.card, in: RoundedRectangle(cornerRadius: 17))
@@ -174,7 +160,8 @@ struct WritingDesk: View {
                                 .font(.caption.weight(.semibold)).padding(.horizontal, 7).frame(height: 44)
                         }
                     } else {
-                        ForEach(NotePart.Kind.allCases.filter { $0 != .prose }, id: \.self) { kind in
+                        ForEach(NotePart.Kind.allCases.filter { $0 != .prose && $0 != .diagram }, id: \.self)
+                        { kind in
                             Button {
                                 insert(kind)
                             } label: {

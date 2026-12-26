@@ -108,7 +108,11 @@ struct Root: View {
         .overlay { if library.busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
         .sheet(isPresented: $settings) { Preferences().environmentObject(library) }
         .sheet(isPresented: $showTrash) { TrashSheet().environmentObject(library) }
-        .sheet(isPresented: $assist) { if let page = library.current { Assistant(page: page) } }
+        .sheet(isPresented: $assist) {
+            if let page = library.current {
+                Assistant(page: page, group: library.activeID).environmentObject(library)
+            }
+        }
         .alert(
             "Knots",
             isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })
@@ -150,14 +154,17 @@ struct Root: View {
                             ["Total", "=SUM(B1:B3)"],
                         ]
                         let chart = NotePart(kind: .chart, table: table.id)
-                        let code = NotePart(kind: .code, text: "let target = 200\nprint(target)")
-                        let diagram = NotePart(kind: .diagram, steps: ["Plan", "Review", "Publish"])
+                        let code = NotePart(
+                            kind: .code,
+                            text:
+                                "let target = 200\nlet name = \"Workshop\"\n// Check the target\nif target > 0 {\n    print(name)\n}"
+                        )
                         library.create(.note)
                         if var page = library.current {
                             page.title = "Studio journal"
                             let intro = "## This quarter\nBookings grew in **February**."
                             if args.contains("--visuals") {
-                                page.text = code.markdown + diagram.markdown
+                                page.text = intro + code.markdown
                             } else if args.contains("--plot") {
                                 page.text = chart.markdown + table.markdown
                             } else if args.contains("--tools") {

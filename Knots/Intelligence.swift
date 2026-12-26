@@ -36,16 +36,9 @@ enum Vault {
 }
 
 enum Intelligence {
-    static var preferChatGPT: Bool {
-        #if os(macOS)
-            let defaults = UserDefaults.standard
-            return defaults.object(forKey: "codex") as? Bool
-                ?? (defaults.string(forKey: "model") ?? "").isEmpty
-        #else
-            return false
-        #endif
-    }
-    static func ask(prompt: String, source: String, base: String, model: String, codex: Bool) async throws
+    static func ask(
+        prompt: String, source: String, base: String, model: String, codex: Bool, useKey: Bool = true
+    ) async throws
         -> String
     {
         let instruction =
@@ -59,7 +52,7 @@ enum Intelligence {
         var request = URLRequest(url: url, timeoutInterval: 100)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let key = try Vault.get("ai:" + base)
+        let key = useKey ? try Vault.get("ai:" + base) : ""
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model,

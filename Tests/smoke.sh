@@ -10,9 +10,11 @@ cleanup() {
   rm -rf "$temp"
 }
 trap cleanup EXIT
-swiftc Knots/NotePart.swift Knots/Sheet.swift Knots/Document.swift Knots/Storage.swift Knots/Intelligence.swift Knots/Library.swift Tests/Smoke.swift -o "$temp/check"
+swiftc Knots/Prose.swift Knots/NotePart.swift Knots/Sheet.swift Knots/Document.swift Knots/Storage.swift Knots/Intelligence.swift Knots/Library.swift Tests/Smoke.swift -o "$temp/check"
 unset KNOTS_TEST_MODEL
 if [[ "${1:-}" == "--docker" ]]; then
+  swiftc Knots/LocalMCP.swift Tests/LocalBridge.swift -o "$temp/bridge"
+  node Tests/local-mcp.mjs "$temp/bridge"
   node Tests/model.mjs "$temp/model" &
   mock=$!
   docker build -t knots:local .

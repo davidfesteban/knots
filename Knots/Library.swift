@@ -30,7 +30,39 @@ import SwiftUI
     @Published var removed: Record?
     @Published var trash: [Record] = []
     var active: NotebookGroup? { groups.first { $0.id == activeID } }
-    private var workspace = UUID()
+    private var workspace = UUID() { didSet { edits.removeAll() } }
+    private struct Edit {
+        let before: Page
+        var after: String
+        var time: TimeInterval
+        let typing: Bool
+    }
+    private var edits: [Edit] = []
+    func canUndo(_ page: Page) -> Bool {
+        edits.last(where: { $0.before.id == page.id })?.after == page.source
+    }
+    func undoEdit(_ id: String) {
+        guard !busy, let page = current, page.id == id, canUndo(page),
+            let i = edits.lastIndex(where: { $0.before.id == id })
+        else { return }
+        let old = edits.remove(at: i).before
+        update(old, record: false)
+    }
+    func applyEdit(_ source: String, original: Page, group: UUID?) throws {
+        guard !busy, group == activeID, let page = current, page.id == original.id,
+            page.source.utf8.elementsEqual(original.source.utf8)
+        else {
+            throw Issue.message("The document changed. Request a new edit.")
+        }
+        let edited = Page(file: page.id, content: source)
+        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            source.utf16.count <= 512000, edited.kind == page.kind, edited.raw == page.raw
+        else {
+            throw Issue.message(
+                "The proposed Markdown would change the document format or exceed the size limit.")
+        }
+        update(edited, isolated: true)
+    }
     private var undoTimer: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
@@ -258,6 +290,7 @@ import SwiftUI
                 item = Record(
                     id: id, content: latest.source, revision: "", modified: Date().timeIntervalSince1970)
             }
+            edits.removeAll { $0.before.id == id }
             trash.insert(item, at: 0)
             removed = item
             undoTimer?.cancel()
@@ -362,6 +395,8 @@ import SwiftUI
 
     private func apply(_ records: [Record]) {
         let old = pages
+        let incoming = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.revision) })
+        edits.removeAll { revisions[$0.before.id] != incoming[$0.before.id] }
         pages = records.map { item in
             if let prior = old.first(where: { $0.id == item.id }),
                 prior.source.utf8.elementsEqual(item.content.utf8)
@@ -426,8 +461,24 @@ import SwiftUI
         editorOpen = true
     }
 
-    func update(_ page: Page) {
+    func update(_ page: Page, record: Bool = true, isolated: Bool = false) {
         guard let i = pages.firstIndex(where: { $0.id == page.id }) else { return }
+        let previous = pages[i]
+        if record, previous.source != page.source {
+            let now = ProcessInfo.processInfo.systemUptime
+            let change = abs(previous.source.utf16.count - page.source.utf16.count)
+            let typing = !isolated && page.kind == .note && change == 1
+            if typing, let last = edits.last, last.typing, last.before.id == page.id,
+                last.after == previous.source,
+                now - last.time < 0.7, (previous.title == page.title) == (last.before.title == previous.title)
+            {
+                edits[edits.count - 1].after = page.source
+                edits[edits.count - 1].time = now
+            } else {
+                edits.append(Edit(before: previous, after: page.source, time: now, typing: typing))
+                if edits.count > 40 { edits.removeFirst() }
+            }
+        }
         pages[i] = page
         guard shelf != nil else { return }
         dirty.insert(page.id)

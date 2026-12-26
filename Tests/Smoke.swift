@@ -7,6 +7,7 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: dir) }
         try await testOnboarding(dir)
         try await testWriting(dir)
+        try await testProseAndUndo(dir)
         try await testGroups(dir)
         let folder = Folder(dir)
         let restored = try Folder.restore(folder.bookmark())
@@ -250,5 +251,58 @@ extension Smoke {
         precondition(reopened.current?.text == source)
         precondition(NotePart.parse(reopened.current!.text).filter { $0.kind != .prose } == blocks)
         print("Formatting, formulas, linked charts, code, diagrams and autosave passed")
+    }
+}
+
+extension Smoke {
+    @MainActor static func testProseAndUndo(_ root: URL) async throws {
+        let first = "## Heading\n### Subheading\nI like **🧵 Knots**."
+        let prose = Prose(first)
+        precondition(prose.text == "Heading\nSubheading\nI like 🧵 Knots.")
+        let visible = (prose.text as NSString).range(of: "🧵 Knots")
+        precondition((first as NSString).substring(with: prose.markdown(visible)) == "🧵 Knots")
+        precondition(prose.visible(prose.markdown(visible)) == visible)
+        let changed = prose.replacing(visible, with: "writing")
+        precondition(changed.0.hasSuffix("I like **writing**."))
+        let changedAgain = Prose(changed.0).updated(
+            to: "Heading\nSubheading\nI like writing more.", caret: 38)
+        precondition(Prose(changedAgain.0).text == "Heading\nSubheading\nI like writing more.")
+        let last = prose.replacing(visible, with: "")
+        precondition(last.0.hasSuffix("I like ."))
+        precondition(Prose("## ").updated(to: "A", caret: 1).0 == "## A")
+        precondition(Prose("**X**\nA").updated(to: "X\nB", caret: 3).0 == "**X**\nB")
+        precondition(Prose("**abc**!").updated(to: "aBc!", caret: 2).0 == "**aBc**!")
+        let folder = root.appendingPathComponent("undo")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let lib = Library()
+        try await lib.open(Folder(folder))
+        lib.create(.note)
+        var page = lib.current!
+        page.text = first
+        page.title = "Test"
+        lib.update(page)
+        await lib.flushAll()
+        let ai = "# Test\n\nRewritten"
+        try lib.applyEdit(ai, original: page, group: lib.activeID)
+        await lib.flushAll()
+        precondition(lib.current?.text == "Rewritten" && lib.canUndo(lib.current!))
+        do {
+            try lib.applyEdit("# Test\n\nOld", original: page, group: lib.activeID)
+            fatalError("Stale edit accepted")
+        } catch {}
+        lib.undoEdit(page.id)
+        await lib.flushAll()
+        let saved = try await Folder(folder).read()
+        precondition(saved.first?.content == page.source && lib.dirty.isEmpty)
+        for char in "Fox" {
+            page.text.append(char)
+            lib.update(page)
+        }
+        lib.undoEdit(page.id)
+        precondition(lib.current?.text == first)
+        await lib.flushAll()
+        try await lib.open(Folder(folder))
+        precondition(!lib.canUndo(lib.current!))
+        print("Rendered prose, selection mapping, grouped undo, reviewed AI edits and stale rejection passed")
     }
 }

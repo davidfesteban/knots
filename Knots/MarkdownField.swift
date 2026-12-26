@@ -22,12 +22,32 @@ import SwiftUI
 }
 
 private enum Highlight {
-    static let heading = try! NSRegularExpression(pattern: "(?m)^(#{1,3}) .*$")
-    static let bold = try! NSRegularExpression(pattern: #"\*\*[^*\r\n]+\*\*"#)
-    static let tokens = try! NSRegularExpression(
-        pattern:
-            #"(?im)(//.*$|^\s*#.*$|-- .*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|(\b\d+(?:\.\d+)?\b)|\b(?:func|var|let|const|class|struct|enum|type|protocol|import|from|def|async|await|function|return|print|if|else|when|while|for|in|of|try|except|catch|new|true|false|null|nil|self|public|private|select|where|order|by|group|as|insert|into|and|or|echo|do|done|then|fi)\b"#
-    )
+    static let words = [
+        "swift":
+            "actor associatedtype async await break case catch class continue default defer do else enum extension false fileprivate for func guard if import in init inout internal is let nil open override private protocol public return self static struct switch throw throws true try typealias var where while",
+        "python":
+            "and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None not or pass raise return True try while with yield",
+        "javascript":
+            "async await break case catch class const continue default delete do else export extends false finally for function if import in let new null of return static switch this throw true try typeof undefined var while yield",
+        "json": "true false null",
+        "sql":
+            "select distinct as from left right inner outer join on where and or between having group order by asc desc limit insert into update set values create table drop delete not null count sum avg case when then end",
+        "bash":
+            "if fi then do else elif done for in echo exit export function while case esac return local set read true false",
+    ]
+    static let patterns: [String: NSRegularExpression] = words.mapValues { list in
+        let sql = list.hasPrefix("select")
+        let comment =
+            sql
+            ? "--[^\\n]*"
+            : (list.hasPrefix("and ") || list.hasPrefix("if fi"))
+                ? "#[^\\n]*" : list == "true false null" ? "(?!)" : #"//[^\n]*|/\*[\s\S]*?\*/"#
+        let quoted = #""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`"#
+        let keyword = list.split(separator: " ").joined(separator: "|")
+        return try! NSRegularExpression(
+            pattern: "(" + comment + ")|(" + quoted + ")|" + #"(\b\d+(?:\.\d+)?\b)|\b(?:"# + keyword
+                + #")\b|\b[A-Za-z_]\w*(?=\s*\()"#, options: sql ? [.caseInsensitive] : [])
+    }
     static func base(_ palette: Palette, code: Bool) -> [NSAttributedString.Key: Any] {
         let font =
             code
@@ -37,46 +57,37 @@ private enum Highlight {
         paragraph.lineSpacing = code ? 3 : 6
         return [.font: font, .foregroundColor: NativeColor(palette.ink), .paragraphStyle: paragraph]
     }
-    static func paint(_ storage: NSTextStorage, _ palette: Palette, language: String?, editing: Bool = false)
-    {
+    static func paint(_ storage: NSTextStorage, _ palette: Palette, language: String?, prose: Prose) {
         let text = storage.string
         let full = NSRange(location: 0, length: storage.length)
         storage.beginEditing()
         defer { storage.endEditing() }
         storage.setAttributes(base(palette, code: language != nil), range: full)
         if let language {
-            guard language != "text" else { return }
+            guard let tokens = patterns[language] else { return }
             for hit in tokens.matches(in: text, range: full) {
                 let color: Color =
                     hit.range(at: 1).location != NSNotFound
                     ? palette.muted
                     : hit.range(at: 2).location != NSNotFound
-                        ? (palette.dark ? .mint : palette.accent)
-                        : hit.range(at: 3).location != NSNotFound ? palette.warm : palette.cool
+                        ? (palette.dark ? .mint : .green)
+                        : hit.range(at: 3).location != NSNotFound
+                            ? palette.warm : (palette.dark ? .cyan : palette.cool)
                 storage.addAttribute(.foregroundColor, value: NativeColor(color), range: hit.range)
             }
         } else {
-            func delimiter(_ range: NSRange) {
-                storage.addAttribute(
-                    .foregroundColor, value: editing ? NativeColor(palette.muted) : NativeColor.clear,
-                    range: range)
-                if !editing {
-                    storage.addAttribute(.font, value: NativeFont.systemFont(ofSize: 0.1), range: range)
-                }
-            }
-            for hit in heading.matches(in: text, range: full) {
-                let size: CGFloat = hit.range(at: 1).length <= 2 ? 26 : 21
-                storage.addAttribute(
-                    .font, value: NativeFont.systemFont(ofSize: size, weight: .semibold), range: hit.range)
-                delimiter(NSRange(location: hit.range.location, length: hit.range(at: 1).length + 1))
-            }
-            for hit in bold.matches(in: text, range: full) {
-                let size =
-                    (storage.attribute(.font, at: hit.range.location, effectiveRange: nil) as? NativeFont)?
-                    .pointSize ?? 18
-                storage.addAttribute(.font, value: NativeFont.boldSystemFont(ofSize: size), range: hit.range)
-                for pos in [hit.range.location, NSMaxRange(hit.range) - 2] {
-                    delimiter(NSRange(location: pos, length: 2))
+            for run in prose.runs where run.visible.length > 0 {
+                if run.heading {
+                    let size: CGFloat = run.marker.length <= 3 ? 26 : 21
+                    storage.addAttribute(
+                        .font, value: NativeFont.systemFont(ofSize: size, weight: .semibold),
+                        range: run.visible)
+                } else {
+                    let size =
+                        (storage.attribute(.font, at: run.visible.location, effectiveRange: nil)
+                        as? NativeFont)?.pointSize ?? 18
+                    storage.addAttribute(
+                        .font, value: NativeFont.boldSystemFont(ofSize: size), range: run.visible)
                 }
             }
         }
@@ -92,20 +103,13 @@ struct MarkdownField {
     @MainActor final class Coordinator: NSObject {
         var parent: MarkdownField
         var updating = false
-        var focused = false
-        func toggle(_ state: Bool, _ storage: NSTextStorage?) {
-            focused = state
-            guard let storage, !updating, parent.language == nil else { return }
-            updating = true
-            Highlight.paint(storage, parent.palette, language: nil, editing: state)
-            updating = false
-        }
+        var presentation = Prose("")
         var lastRequest: UUID?
         init(_ field: MarkdownField) { parent = field }
         func remember(_ range: NSRange) {
             guard !updating, parent.language == nil else { return }
             parent.cursor.part = parent.id
-            parent.cursor.selection = range
+            parent.cursor.selection = presentation.markdown(range)
         }
         fileprivate func update(_ field: MarkdownField, _ view: NativeText) {
             let paint = field.palette.paper != parent.palette.paper || field.language != parent.language
@@ -118,12 +122,14 @@ struct MarkdownField {
                 guard view.markedTextRange == nil else { return }
                 let storage = view.textStorage
             #endif
-            let changed = storage.string != field.text
-            if changed {
-                storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: field.text)
+            let changed = presentation.source != field.text || field.language != nil && paint
+            if changed { presentation = Prose(field.text, literal: field.language != nil) }
+            if storage.string != presentation.text {
+                storage.replaceCharacters(
+                    in: NSRange(location: 0, length: storage.length), with: presentation.text)
             }
             if changed || paint {
-                Highlight.paint(storage, field.palette, language: field.language, editing: focused)
+                Highlight.paint(storage, field.palette, language: field.language, prose: presentation)
             }
             if storage.length == 0 {
                 view.typingAttributes = Highlight.base(field.palette, code: field.language != nil)
@@ -131,7 +137,7 @@ struct MarkdownField {
             guard let request = field.cursor.request, lastRequest != request else { return }
             lastRequest = request
             guard field.cursor.part == field.id else { return }
-            let target = field.cursor.selection
+            let target = presentation.visible(field.cursor.selection)
             DispatchQueue.main.async { [weak view] in
                 guard let view, NSMaxRange(target) <= storage.length, field.cursor.request == request else {
                     return
@@ -145,15 +151,34 @@ struct MarkdownField {
                 #endif
             }
         }
-        func edit(_ storage: NSTextStorage, range: NSRange, composing: Bool) {
-            guard !updating else { return }
-            remember(range)
+        fileprivate func edit(_ view: NativeText, _ storage: NSTextStorage, range: NSRange, composing: Bool) {
+            guard !updating, !composing else { return }
             updating = true
-            if !composing {
-                Highlight.paint(storage, parent.palette, language: parent.language, editing: focused)
+            defer { updating = false }
+            let raw: String
+            var caret = range.location
+            if parent.language != nil {
+                raw = storage.string
+            } else {
+                (raw, caret) = presentation.updated(to: storage.string, caret: range.location)
             }
-            parent.text = storage.string
-            updating = false
+            presentation = Prose(raw, literal: parent.language != nil)
+            if storage.string != presentation.text {
+                storage.replaceCharacters(
+                    in: NSRange(location: 0, length: storage.length), with: presentation.text)
+                let selected = presentation.visible(NSRange(location: caret, length: 0))
+                #if os(macOS)
+                    view.setSelectedRange(selected)
+                #else
+                    view.selectedRange = selected
+                #endif
+            }
+            Highlight.paint(storage, parent.palette, language: parent.language, prose: presentation)
+            if parent.language == nil {
+                parent.cursor.part = parent.id
+                parent.cursor.selection = NSRange(location: caret, length: 0)
+            }
+            parent.text = raw
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -192,7 +217,7 @@ struct MarkdownField {
     }
     extension MarkdownField.Coordinator: UITextViewDelegate {
         func textViewDidChange(_ view: UITextView) {
-            edit(view.textStorage, range: view.selectedRange, composing: view.markedTextRange != nil)
+            edit(view, view.textStorage, range: view.selectedRange, composing: view.markedTextRange != nil)
             DispatchQueue.main.async { [weak view] in
                 guard let view, view.isFirstResponder, let selected = view.selectedTextRange else { return }
                 var ancestor = view.superview
@@ -207,10 +232,8 @@ struct MarkdownField {
             }
         }
         func textViewDidBeginEditing(_ view: UITextView) {
-            toggle(true, view.textStorage)
             remember(view.selectedRange)
         }
-        func textViewDidEndEditing(_ view: UITextView) { toggle(false, view.textStorage) }
         func textViewDidChangeSelection(_ view: UITextView) {
             if view.isFirstResponder { remember(view.selectedRange) }
         }
@@ -219,7 +242,9 @@ struct MarkdownField {
     extension MarkdownField: NSViewRepresentable {
         func makeNSView(context: Context) -> NSTextView {
             let v = NSTextView(frame: .zero)
-            v.isRichText = false
+            v.isRichText = true
+            v.importsGraphics = false
+            v.isAutomaticTextReplacementEnabled = false
             v.allowsUndo = true
             v.drawsBackground = false
             v.isHorizontallyResizable = false
@@ -250,17 +275,13 @@ struct MarkdownField {
             guard let view = notification.object as? NSTextView, let storage = view.textStorage else {
                 return
             }
-            edit(storage, range: view.selectedRange(), composing: view.hasMarkedText())
+            edit(view, storage, range: view.selectedRange(), composing: view.hasMarkedText())
             view.invalidateIntrinsicContentSize()
         }
         func textDidBeginEditing(_ notification: Notification) {
             if let view = notification.object as? NSTextView {
-                toggle(true, view.textStorage)
                 remember(view.selectedRange())
             }
-        }
-        func textDidEndEditing(_ notification: Notification) {
-            toggle(false, (notification.object as? NSTextView)?.textStorage)
         }
         func textViewDidChangeSelection(_ notification: Notification) {
             if let view = notification.object as? NSTextView, view.window?.firstResponder === view {

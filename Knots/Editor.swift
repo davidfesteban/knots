@@ -34,16 +34,16 @@ struct Editor: View {
                 Label(page.kind.name, systemImage: page.kind.icon).font(.subheadline.weight(.semibold))
                     .foregroundStyle(palette.hue(page.kind))
                 Spacer()
-                Text(library.dirty.contains(page.id) ? "Unsaved" : "")
-                    .foregroundStyle(palette.muted).font(.caption)
+                Circle().fill(palette.muted).frame(width: 6, height: 6)
+                    .opacity(library.dirty.contains(page.id) ? 1 : 0)
+                    .accessibilityLabel("Saving").accessibilityHidden(!library.dirty.contains(page.id))
                 Button {
-                    assist = true
+                    library.undoEdit(page.id)
                 } label: {
-                    Label("Ask AI", systemImage: "sparkles").font(.subheadline.weight(.medium)).padding(
-                        .horizontal, 13
-                    ).padding(.vertical, 9).foregroundStyle(palette.accent).background(
-                        palette.accent.opacity(0.08), in: Capsule())
-                }
+                    Image(systemName: "arrow.uturn.backward").font(.system(size: 18, weight: .medium))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.disabled(!library.canUndo(page)).opacity(library.canUndo(page) ? 1 : 0.36)
+                    .accessibilityLabel("Undo last edit").help("Undo last edit")
                 #if os(macOS)
                     Button {
                         commitEntry()
@@ -55,6 +55,11 @@ struct Editor: View {
                     .accessibilityLabel("Move to Trash").help("Move to Trash (⌘⌫)")
                 #endif
                 Menu {
+                    Button {
+                        assist = true
+                    } label: {
+                        Label("Edit with AI", systemImage: "sparkles")
+                    }
                     ShareLink(item: page.source) {
                         Label("Share Markdown", systemImage: "square.and.arrow.up")
                     }
