@@ -6,6 +6,7 @@ import Foundation
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }
         try await testOnboarding(dir)
+        try await testShortcuts(dir)
         try await testExistingLibrary(dir)
         testUndoBoundaries()
         try await testWriting(dir)

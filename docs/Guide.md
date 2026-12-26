@@ -2,7 +2,7 @@
 
 Name your first space and choose **Select folder or iCloud Drive**. Use a dedicated folder. Knots edits existing Markdown in place, so try a copy first. To sync, select the same iCloud Drive folder on each device and keep it downloaded for offline use.
 
-[Writing](#writing) · [Groups](#groups) · [Trash](#trash) · [File format](#file-format) · [Writing assistant](#writing-assistant) · [Local MCP](#local-mcp-on-mac)
+[Writing](#writing) · [Groups](#groups) · [Trash](#trash) · [File format](#file-format) · [Siri and Shortcuts](#siri-and-shortcuts) · [Writing assistant](#writing-assistant) · [Local MCP](#local-mcp-on-mac)
 
 ## Notes, lists and boards
 
@@ -75,6 +75,30 @@ Knots reads top-level UTF-8 Markdown files and creates no separate index. New fi
 Visual lists and boards require single-line entries and LF endings, including a final newline. Other formats open as plain text. Tables use pipe syntax. Charts use a `knots-chart` fence. Keep block IDs in HTML comments and preserve surrounding whitespace. Legacy diagrams remain readable and retain their original Markdown.
 
 Knots coordinates writes and checks content revisions. Other editors may skip coordination. Keep independent backups.
+
+## Siri and Shortcuts
+
+Open Knots and link a folder on this device. The seven actions come with the app. In **Settings → Siri & Shortcuts**, tap **Knots shortcuts** on iPhone or iPad. On Mac, open Shortcuts and look for Knots under App Shortcuts. Try “Create a note in Knots” or “Add a checklist item in Knots” with Siri.
+
+| Action | How it works |
+| --- | --- |
+| Create Note | Give the note a title and optional body. Leave Group empty for the default folder. |
+| Search Documents | Find documents by group, title or text. Pass a result into another action. |
+| Read Document | Return the full Markdown, including the title. |
+| Update Document | Review the confirmation before replacing text. Plain text keeps a note’s title. Lists and boards require the original Markdown format. |
+| Add Checklist Item | Choose a list and enter an item. |
+| Move Card | Enter the exact card text and destination column. Ambiguous names stop the move. |
+| Move to Trash | Confirm the document and group. Restore it from the group’s Trash if needed. |
+
+### Optional ChatGPT workflow
+
+On compatible devices, make a personal shortcut in Apple Shortcuts. Start with a sample note.
+
+1. Add **Read Knots Document** and select the note.
+2. Add **Use Model** and choose the ChatGPT extension. Include the Read result in your request. Only send text you want to share with the provider.
+3. Add **Update Knots Document** for the same note. Use the model output as **New Markdown** and the Read result as **Original Markdown**. This prevents a delayed response overwriting a newer edit.
+
+Knots asks for confirmation before replacing the document. For a full preview, add Quick Look before the update. The seven built-in actions work without ChatGPT.
 
 ## Writing assistant
 

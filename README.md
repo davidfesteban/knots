@@ -10,6 +10,7 @@ Pick a folder and start writing. Keep it on your device or choose the same iClou
 
 - **Write** with headings, bold text, highlighted code, tables, formulas and linked charts.
 - **Plan** with a checklist. Copy it to a board whenever you want to move tasks between columns.
+- **Use [Siri and Shortcuts](docs/Guide.md#siri-and-shortcuts)** to capture a note, add a task or move a card. Seven actions come with the app.
 - **Edit with AI** on supported Apple devices or use Sushi on Mac. Review each suggestion before applying it.
 - **Connect an agent** with [local MCP on Mac](docs/Guide.md#local-mcp-on-mac). This optional setting grants direct access to every linked folder.
 
@@ -27,6 +28,7 @@ For a physical device, choose a signing team and a unique bundle ID. Keep person
 | [Documents](Knots/Documents) | Convert between Markdown and document values. Keep transformations independent of the UI and disk. |
 | [Library](Knots/Library) | Own group selection, undo and autosave. Isolate bookmarks and coordinated file access. |
 | [Editor](Knots/Editor) | Render documents and send edits to the library. |
+| [Shortcuts](Knots/Shortcuts) | Resolve linked documents and check edits for Siri and Apple Shortcuts. |
 | [Integrations](Knots/Integrations) | Keep reviewed AI suggestions separate from direct Mac agent writes. |
 
 ## Verification

@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 struct Preferences: View {
@@ -19,6 +20,22 @@ struct Preferences: View {
             }.padding()
             Form {
                 Section("Appearance") { ThemePicker() }
+                Section("Siri & Shortcuts") {
+                    Text("Try “Create a note in Knots” or “Add a checklist item in Knots.”")
+                    #if os(iOS)
+                        ShortcutsLink()
+                    #else
+                        Link("Open Shortcuts", destination: URL(string: "shortcuts://")!)
+                    #endif
+                    DisclosureGroup("Use ChatGPT in a shortcut") {
+                        Text(
+                            "In Shortcuts, combine Read Knots Document, Use Model and Update Knots Document. Choose ChatGPT in Use Model. Use the same document for both Knots actions and pass the Read result as Original Markdown. You’ll confirm before replacing text."
+                        )
+                        Text(
+                            "Only add a model if you want to share your note with it. Availability depends on your device and settings."
+                        )
+                    }.font(.callout)
+                }
                 Section("Groups") {
                     ForEach(library.groups) { group in
                         HStack {

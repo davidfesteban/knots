@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 struct Mark: View {
@@ -49,14 +50,21 @@ struct Knots: App {
         @NSApplicationDelegateAdaptor(QuitGuard.self) var guardDelegate
     #endif
     private let writing = WritingService()
-    @StateObject private var library: Library = {
+    @StateObject private var library: Library
+
+    init() {
+        var defaults = UserDefaults.standard
         #if DEBUG
             if PreviewData.enabled || PreviewData.args.contains("--onboarding") {
-                return Library(defaults: UserDefaults(suiteName: "Knots.preview." + UUID().uuidString)!)
+                defaults = UserDefaults(suiteName: "Knots.preview." + UUID().uuidString)!
             }
         #endif
-        return Library()
-    }()
+        let library = Library(defaults: defaults)
+        _library = StateObject(wrappedValue: library)
+        let shortcuts = ShortcutLibrary(store: GroupStore(defaults: defaults), library: library)
+        AppDependencyManager.shared.add(dependency: shortcuts)
+    }
+
     var body: some Scene {
         #if os(macOS)
             Window("Knots", id: "main") {
