@@ -5,6 +5,15 @@ struct Editor: View {
     var palette: Palette { theme.palette }
     @Binding var page: Page
     @Binding var assist: Bool
+    @AppStorage private var hideDone: Bool
+
+    init(page: Binding<Page>, assist: Binding<Bool>, group: UUID?) {
+        _page = page
+        _assist = assist
+        let key = "hideDone." + (group?.uuidString ?? "local") + "." + page.wrappedValue.id
+        _hideDone = AppStorage(wrappedValue: false, key)
+    }
+
     @EnvironmentObject var library: Library
     @FocusState private var focus: Field?
     @State private var draft = ""
@@ -60,6 +69,7 @@ struct Editor: View {
                     } label: {
                         Label("Edit with AI", systemImage: "sparkles")
                     }
+                    MoveMenu(page: page, prepare: commitEntry)
                     ShareLink(item: page.source) {
                         Label("Share Markdown", systemImage: "square.and.arrow.up")
                     }
@@ -108,6 +118,9 @@ struct Editor: View {
                         Label("Column", systemImage: "plus").foregroundStyle(palette.accent)
                     }
                 }.font(.subheadline).padding(.top, 10).padding(.bottom, 24)
+                if page.lanes.contains(where: \.isDone) {
+                    doneButton.padding(.bottom, 12)
+                }
                 GeometryReader { geo in
                     VStack(alignment: .leading, spacing: 12) {
                         if geo.size.width < 550 {
@@ -190,7 +203,10 @@ struct Editor: View {
         .onDisappear {
             commitEntry()
             let id = page.id
-            Task { await library.flush(id) }
+            Task {
+                await library.flush(id)
+                library.closeDraft(id)
+            }
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -201,6 +217,17 @@ struct Editor: View {
         #else
             20
         #endif
+    }
+
+    private var doneButton: some View {
+        Button {
+            commitEntry()
+            hideDone.toggle()
+        } label: {
+            Label(hideDone ? "Show done" : "Hide done", systemImage: hideDone ? "eye" : "eye.slash")
+                .font(.subheadline.weight(.medium)).frame(minHeight: 32)
+        }.foregroundStyle(palette.accent)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     var checklist: some View {
@@ -214,37 +241,40 @@ struct Editor: View {
                 } label: {
                     Label("Copy as board", systemImage: Kind.board.icon).font(.subheadline).foregroundStyle(
                         palette.accent)
-                }
+                }.disabled(page.isEmpty)
             }
+            if hideDone || page.done > 0 { doneButton }
             ProgressView(value: Double(page.done), total: Double(max(1, page.rows.count))).tint(
                 palette.accent)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach($page.rows) { $row in
-                        HStack(spacing: 14) {
-                            Button {
-                                row.checked.toggle()
-                            } label: {
-                                Image(
-                                    systemName: palette.retro
-                                        ? (row.checked ? "checkmark.square.fill" : "square")
-                                        : (row.checked ? "checkmark.circle.fill" : "circle")
-                                ).font(
-                                    .system(size: 23)
-                                )
-                                .foregroundStyle(row.checked ? palette.accent : palette.muted)
-                            }.accessibilityLabel(row.checked ? "Reopen" : "Complete")
-                            TextField("Item", text: $row.text).strikethrough(row.checked)
-                                .foregroundStyle(row.checked ? palette.muted : palette.ink)
-                            Button {
-                                let id = row.id
-                                page.rows.removeAll { $0.id == id }
-                            } label: {
-                                Image(systemName: "minus.circle").foregroundStyle(palette.muted).padding(
-                                    5)
-                            }.accessibilityLabel("Remove item")
-                        }.padding(.vertical, 12)
-                        Divider()
+                        if !hideDone || !row.checked {
+                            HStack(spacing: 14) {
+                                Button {
+                                    row.checked.toggle()
+                                } label: {
+                                    Image(
+                                        systemName: palette.retro
+                                            ? (row.checked ? "checkmark.square.fill" : "square")
+                                            : (row.checked ? "checkmark.circle.fill" : "circle")
+                                    ).font(
+                                        .system(size: 23)
+                                    )
+                                    .foregroundStyle(row.checked ? palette.accent : palette.muted)
+                                }.accessibilityLabel(row.checked ? "Reopen" : "Complete")
+                                TextField("Item", text: $row.text).strikethrough(row.checked)
+                                    .foregroundStyle(row.checked ? palette.muted : palette.ink)
+                                Button {
+                                    let id = row.id
+                                    page.rows.removeAll { $0.id == id }
+                                } label: {
+                                    Image(systemName: "minus.circle").foregroundStyle(palette.muted).padding(
+                                        5)
+                                }.accessibilityLabel("Remove item")
+                            }.padding(.vertical, 12)
+                            Divider()
+                        }
                     }
                     HStack(spacing: 14) {
                         Button {
@@ -298,7 +328,10 @@ struct Editor: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(
                     "Edit column")
             }.padding(.horizontal, 4).titleStrip(palette)
-            ForEach(lane.cards) { card in
+            if hideDone && lane.isDone {
+                Text("\(lane.cards.count) hidden").font(.caption).foregroundStyle(palette.muted)
+            }
+            ForEach(hideDone && lane.isDone ? [] : lane.cards) { card in
                 HStack(spacing: 5) {
                     Button {
                         editing = card
@@ -367,6 +400,7 @@ struct Editor: View {
         naming = true
     }
     func add(_ lane: Lane) {
+        if lane.isDone { hideDone = false }
         if let old = entryLane { appendCard(old) }
         entryLane = lane.id
         DispatchQueue.main.async { focus = .card(lane.id) }

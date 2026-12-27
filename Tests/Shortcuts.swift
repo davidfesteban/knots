@@ -14,7 +14,7 @@ extension Smoke {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
             try "# Journal\n\n\(name)".write(
                 to: folder.appendingPathComponent("same.md"), atomically: true, encoding: .utf8)
-            await library.choose(folder, name: name, makeDefault: name == "Home", examples: name == "Away")
+            await library.choose(folder, makeDefault: name == "Home", examples: name == "Away")
         }
 
         let journals = try await service.search("journal")

@@ -102,10 +102,15 @@ struct ShortcutDocument: Identifiable, Hashable, Sendable {
     func create(title: String, body: String, groupName: String?) async throws -> ShortcutDocument {
         let linked = try groups()
         let name = groupName?.singleLine ?? ""
+        let matches = linked.filter { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        guard name.isEmpty || matches.count <= 1 else {
+            throw Issue.message(
+                "Multiple folders have this name. Choose a unique folder name or use the default group.")
+        }
         let chosen =
             name.isEmpty
             ? linked.first { $0.id == store.defaultID(in: linked) }
-            : linked.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+            : matches.first
         guard let chosen else { throw Issue.message("Choose a linked Knots group.") }
         try ready(chosen)
         var page = Page(.note, title: title.singleLine)

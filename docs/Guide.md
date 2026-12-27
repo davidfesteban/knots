@@ -1,6 +1,6 @@
 # Using Knots
 
-Name your first space and choose **Select folder or iCloud Drive**. Use a dedicated folder. Knots edits existing Markdown in place, so try a copy first. To sync, select the same iCloud Drive folder on each device and keep it downloaded for offline use.
+Choose **Select folder or iCloud Drive**. Use a dedicated folder. Knots edits existing Markdown in place, so try a copy first. To sync, select the same iCloud Drive folder on each device and keep it downloaded for offline use.
 
 [Writing](#writing) · [Groups](#groups) · [Trash](#trash) · [File format](#file-format) · [Siri and Shortcuts](#siri-and-shortcuts) · [Writing assistant](#writing-assistant) · [Local MCP](#local-mcp-on-mac)
 
@@ -9,8 +9,8 @@ Name your first space and choose **Select folder or iCloud Drive**. Use a dedica
 | Create | Mac shortcut | Try this |
 | --- | --- | --- |
 | Note | ⌘N | Start typing. Search the group by title or body text. |
-| List | ⌘L | Press Return to add each item. Tap a circle to complete it. **Copy as board** creates an independent board with completed items in Done. |
-| Board | ⌘B | Swipe between columns on iPhone. Use the arrows menu to move a card or drag it to a visible column. Tap its text to edit. Rename or remove empty columns from the column menu. |
+| List | ⌘L | Press Return to add each item. Tap a circle to complete it. **Hide done** filters checked items on this device. **Copy as board** creates an independent board with completed items in Done. |
+| Board | ⌘B | Swipe between columns on iPhone. Use the arrows menu to move a card or drag it to a visible column. Tap its text to edit. Rename or remove empty columns from the column menu. **Hide done** hides cards in columns named Done. The column remains a drop target. |
 
 <p>
   <img src="preview/groups.png" width="216" alt="Two folder groups on iPhone">
@@ -37,13 +37,15 @@ Tap **+** to insert a block at the cursor.
 - **Chart** uses the first column of a table in this note for labels. Choose a numeric column and a bar or line chart. Table edits update the chart.
 - **Code** highlights Swift, Python, JavaScript, JSON, SQL and Bash without executing anything.
 
+A new blank note, list or board stays out of the document list until you add content. Leaving a blank draft creates no file. An intentional title, text, item, card or custom board layout counts as content. Existing files are never removed just because they look empty.
+
 ## Groups
 
-Choose **Groups → Add** to link a different folder. The house marks the group that opens on launch. The checkmark shows where new documents go. Use **…** beside a group to rename it or change the default.
+Choose **Groups → Add** to link a different folder. The house marks the group that opens on launch. The checkmark shows where new documents go. Use **…** beside a group to change the default. Each group follows its folder name. Rename the folder in Files or Finder and refresh Knots. Old display names are replaced when the folder is accessible.
 
 **Settings → Groups → Add missing example notes to this folder** restores missing examples. It skips existing files and items in Trash.
 
-Group names, bookmarks and themes are specific to each device. In Settings choose Black (default), White, Water or Retro 98. Older Beige selections switch to Retro 98 automatically.
+Bookmarks, themes and the **Hide done** choice for each document are specific to each device. **Show done** restores the full view without changing the Markdown. In Settings choose Black (default), White, Water or Retro 98. Older Beige selections switch to Retro 98 automatically.
 
 <details>
 <summary>See Retro 98 on Mac</summary>
@@ -51,6 +53,14 @@ Group names, bookmarks and themes are specific to each device. In Settings choos
 ![Retro 98 board on Mac](preview/Retro98.png)
 
 </details>
+
+### Move between groups
+
+Drag a note, list or board from the document list onto another group. You can also use **Move to Group** in the document menu or the editor’s **…** menu. Knots saves pending edits and moves the original file. If the destination already has that filename, both files stay in place. Moving out of a synced folder can also remove the original on other devices.
+
+### Import and export
+
+Use Files or Finder to copy Markdown files into or out of a linked folder. Keep the filenames and suffixes below to preserve lists and boards. To open an existing folder in place, add it as a group. **Share Markdown** sends the current document’s text.
 
 ## Trash
 

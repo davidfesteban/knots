@@ -38,6 +38,10 @@ try {
   const groups = await run('list_groups')
   assert.deepEqual(groups.map(g => g.name),['Personal','Work'])
   const group = groups[1].group
+  for (const [kind, markdown] of [['note', '# \n\n  '], ['list', '# \n\n'], ['board', '# \n\n## To do\n\n## Doing\n\n## Done\n\n']]) {
+    await run('create_document', {group, kind, markdown}, true)
+  }
+  assert.deepEqual(await run('list_documents', {group}), [])
   const note = await run('create_document',{group,kind:'note',markdown:'# Hello\n\nA great start.'})
   const ref = { group, id: note.id }
   assert.equal((await run('list_documents',{group:groups[0].group})).length,0)

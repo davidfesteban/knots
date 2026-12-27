@@ -1,10 +1,46 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+private struct DocumentDrag: Codable, Transferable {
+    let workspace: UUID
+    let id: String
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json).visibility(.ownProcess)
+    }
+}
+
+struct MoveMenu: View {
+    @EnvironmentObject private var library: Library
+    let page: Page
+    var prepare: () -> Void = {}
+
+    var body: some View {
+        if library.groups.count > 1, let source = library.activeID {
+            Menu {
+                ForEach(library.groups.filter { $0.id != source }) { target in
+                    Button(library.displayName(target)) {
+                        prepare()
+                        Task {
+                            do { try await library.move(page.id, from: source, to: target.id) } catch {
+                                library.problem = error.localizedDescription
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Label("Move to Group", systemImage: "folder")
+            }
+            .disabled(page.isEmpty)
+        }
+    }
+}
 
 struct GroupBar: View {
     @EnvironmentObject var library: Library
     @Binding var showTrash: Bool
     @AppStorage("theme") var theme = Theme.black
     @State private var adding = false
+    @State private var dropTarget: UUID?
     @State private var manage: NotebookGroup?
     var body: some View {
         VStack(spacing: 6) {
@@ -35,7 +71,9 @@ struct GroupBar: View {
                                             theme == .retro
                                                 ? Color.yellow
                                                 : (current ? theme.palette.accent : theme.palette.ink))
-                                        Text(group.name).fontWeight(current ? .semibold : .regular).lineLimit(
+                                        Text(library.displayName(group)).truncationMode(.middle).fontWeight(
+                                            current ? .semibold : .regular
+                                        ).lineLimit(
                                             1)
                                         if group.id == library.defaultID {
                                             Image(systemName: "house.fill").font(.caption2)
@@ -59,6 +97,30 @@ struct GroupBar: View {
                                     fill: current ? theme.palette.accent.opacity(0.12) : .clear, radius: 11,
                                     inset: current
                                 )
+                                .overlay {
+                                    if dropTarget == group.id {
+                                        RoundedRectangle(cornerRadius: 11).stroke(
+                                            theme.palette.accent, lineWidth: 2)
+                                    }
+                                }
+                                .dropDestination(for: DocumentDrag.self) { items, _ in
+                                    guard items.count == 1, let item = items.first,
+                                        item.workspace == library.workspace,
+                                        let source = library.activeID, source != group.id, !library.busy
+                                    else { return false }
+                                    Task {
+                                        do {
+                                            try await library.move(item.id, from: source, to: group.id)
+                                        } catch { library.problem = error.localizedDescription }
+                                    }
+                                    return true
+                                } isTargeted: { hovering in
+                                    if hovering && !current {
+                                        dropTarget = group.id
+                                    } else if dropTarget == group.id {
+                                        dropTarget = nil
+                                    }
+                                }
                                 .id(group.id)
                         }
                     }
@@ -111,7 +173,13 @@ struct DocumentList: View {
                 }
             }.padding(12).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .contextMenu { trashButton(page) }
+            .draggable(DocumentDrag(workspace: library.workspace, id: page.id)) {
+                Label(page.label, systemImage: page.kind.icon).lineLimit(1).padding(10)
+            }
+            .contextMenu {
+                MoveMenu(page: page)
+                trashButton(page)
+            }
             .accessibilityAction(named: "Move to Trash") { Task { await library.discard(page) } }
     }
     func trashButton(_ page: Page) -> some View {

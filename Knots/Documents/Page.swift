@@ -23,6 +23,7 @@ struct Lane: Identifiable, Equatable {
     let id = UUID()
     var title: String
     var cards: [Row] = []
+    var isDone: Bool { title.singleLine.caseInsensitiveCompare("Done") == .orderedSame }
 }
 
 struct Page: Identifiable, Equatable {
@@ -34,6 +35,17 @@ struct Page: Identifiable, Equatable {
     var lanes: [Lane] = []
     var label: String { title.isEmpty ? "Untitled \(kind.rawValue)" : title }
     var count: Int { lanes.reduce(0) { $0 + $1.cards.count } }
+    var isEmpty: Bool {
+        guard title.singleLine.isEmpty else { return false }
+        switch kind {
+        case .note: return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .list: return rows.allSatisfy { $0.text.singleLine.isEmpty }
+        case .board:
+            return lanes.map(\.title) == Self.defaultColumns
+                && lanes.allSatisfy { $0.cards.allSatisfy { $0.text.singleLine.isEmpty } }
+        }
+    }
+    private static let defaultColumns = ["To do", "Doing", "Done"]
     var done: Int { rows.filter(\.checked).count }
     var summary: String {
         switch kind {
@@ -56,7 +68,7 @@ struct Page: Identifiable, Equatable {
         id = kind.name + " " + stamp + " " + UUID().uuidString.prefix(8).lowercased() + kind.suffix
         self.kind = kind
         self.title = title
-        if kind == .board { lanes = ["To do", "Doing", "Done"].map { Lane(title: $0) } }
+        if kind == .board { lanes = Self.defaultColumns.map { Lane(title: $0) } }
     }
 
     var markdown: String {

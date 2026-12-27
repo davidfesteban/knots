@@ -102,6 +102,19 @@ final class Folder: Shelf {
         else { throw Issue.message("Missing document.") }
         let source = (trash ? url : dir).appendingPathComponent(id)
         let destination = (trash ? dir : url).appendingPathComponent(id)
+        return try move(source, to: destination, previous: previous)
+    }
+
+    func moveDocument(id: String, previous: String, to target: Folder) async throws {
+        guard id.lowercased().hasSuffix(".md"), !id.contains("/"), !id.hasPrefix("."), !id.contains("\0")
+        else {
+            throw Issue.message("Invalid document ID.")
+        }
+        _ = try move(
+            url.appendingPathComponent(id), to: target.url.appendingPathComponent(id), previous: previous)
+    }
+
+    private func move(_ source: URL, to destination: URL, previous: String) throws -> Record {
         var problem: NSError?
         var result: Result<Record, Error>?
         NSFileCoordinator().coordinate(
@@ -112,6 +125,9 @@ final class Folder: Shelf {
                 let item = try self.record(from)
                 guard item.revision == previous else {
                     throw Issue.message("This document changed. Refresh and try again.")
+                }
+                guard !FileManager.default.fileExists(atPath: to.path) else {
+                    throw Issue.message("A file with this name already exists in the destination.")
                 }
                 try FileManager.default.moveItem(at: from, to: to)
                 return item

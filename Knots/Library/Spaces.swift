@@ -6,7 +6,6 @@ struct Onboarding: View {
     @AppStorage("theme") var theme = Theme.black
     @Binding var settings: Bool
     @State private var examples = true
-    @State private var name = "Personal"
     @State private var picker = false
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -18,7 +17,7 @@ struct Onboarding: View {
             do {
                 let url = try result.get()
                 Task {
-                    await library.choose(url, name: name.singleLine, makeDefault: true, examples: examples)
+                    await library.choose(url, makeDefault: true, examples: examples)
                 }
             } catch { library.problem = error.localizedDescription }
         }
@@ -27,12 +26,9 @@ struct Onboarding: View {
         VStack(spacing: 18) {
             Mark().scaleEffect(1.7).padding(.bottom, 12)
             Text("Welcome to Knots").font(.system(size: 33, weight: .semibold, design: .serif))
-            Text("Choose your default local space. You can add other folders later.")
+            Text("Choose your first folder. Its name becomes the group name.")
                 .foregroundStyle(theme.palette.muted).multilineTextAlignment(.center)
             VStack(alignment: .leading, spacing: 9) {
-                Text("Space name").font(.caption.weight(.medium))
-                TextField("Personal", text: $name).textFieldStyle(.plain).padding(12)
-                    .background(theme.palette.card, in: RoundedRectangle(cornerRadius: 12))
                 Toggle("Include four example notes", isOn: $examples).toggleStyle(.switch).tint(
                     theme.palette.dark ? theme.palette.cool : theme.palette.accent
                 ).font(.subheadline)
@@ -44,7 +40,7 @@ struct Onboarding: View {
                     .frame(maxWidth: .infinity).padding(13).background(
                         theme.palette.accent, in: RoundedRectangle(cornerRadius: 14)
                     ).foregroundStyle(theme.palette.onAccent)
-            }.disabled(name.singleLine.isEmpty)
+            }
             if !library.groups.isEmpty { Button("Open existing groups") { settings = true } }
             Text("Your files will be saved as Markdown.").font(.caption).foregroundStyle(
                 theme.palette.muted)
@@ -55,7 +51,6 @@ struct Onboarding: View {
 struct AddGroup: View {
     @EnvironmentObject var library: Library
     @Environment(\.dismiss) var dismiss
-    @State private var name = ""
     @State private var folder: URL?
     @State private var picker = false
     @State private var error = ""
@@ -66,11 +61,9 @@ struct AddGroup: View {
                 Spacer()
                 Text("New group").font(.headline)
                 Spacer()
-                Button("Add") { add() }.disabled(
-                    name.singleLine.isEmpty || folder == nil)
+                Button("Add") { add() }.disabled(folder == nil)
             }.padding()
             Form {
-                Section("Name") { TextField("Travel", text: $name) }
                 Section("Where should this group live?") {
                     Button {
                         picker = true
@@ -78,7 +71,7 @@ struct AddGroup: View {
                         Label(folder?.lastPathComponent ?? "Choose folder…", systemImage: "folder")
                     }
                     Text(
-                        "Choose a separate folder on this device or in iCloud Drive. Each folder belongs to one group."
+                        "The group uses the name of the folder you choose on this device or in iCloud Drive."
                     ).font(.caption)
                 }
             }.formStyle(.grouped).autocorrectionDisabled()
@@ -91,7 +84,6 @@ struct AddGroup: View {
         .fileImporter(isPresented: $picker, allowedContentTypes: [.folder]) { result in
             do {
                 folder = try result.get()
-                if name.isEmpty { name = folder?.lastPathComponent ?? "" }
             } catch { self.error = error.localizedDescription }
         }
         .disabled(library.busy).interactiveDismissDisabled(library.busy)
@@ -104,7 +96,7 @@ struct AddGroup: View {
             do {
                 if let folder {
                     try await library.attach(
-                        folder, name: name.singleLine, makeDefault: false, examples: false)
+                        folder, makeDefault: false, examples: false)
                 } else {
                     return
                 }
@@ -118,7 +110,6 @@ struct GroupOptions: View {
     let group: NotebookGroup
     @EnvironmentObject var library: Library
     @Environment(\.dismiss) var dismiss
-    @State private var name = ""
     @State private var preview: GroupContents?
     @State private var typed = ""
     @State private var confirming = false
@@ -135,15 +126,7 @@ struct GroupOptions: View {
                 Section("Folder") {
                     Label(group.name, systemImage: "folder").font(.headline)
                     Text(group.location).font(.caption).textSelection(.enabled)
-                    HStack {
-                        TextField("Group name", text: $name)
-                        Button("Rename") {
-                            do {
-                                try library.rename(group.id, to: name)
-                                dismiss()
-                            } catch { self.error = error.localizedDescription }
-                        }.disabled(name.singleLine.isEmpty || name.singleLine == group.name)
-                    }
+                    Text("To rename this group, rename its folder in Files or Finder.").font(.caption)
                     if library.defaultID == group.id {
                         Label("Default local space", systemImage: "house.fill")
                     } else {
@@ -188,7 +171,6 @@ struct GroupOptions: View {
             if loading || library.busy { ProgressView().padding() }
             if !error.isEmpty { Text(error).foregroundStyle(.red).padding() }
         }.disabled(library.busy || loading).interactiveDismissDisabled(library.busy || loading)
-            .onAppear { name = group.name }
             .alert("Disconnect “" + group.name + "”?", isPresented: $confirming) {
                 Button("Disconnect", role: .destructive) { remove(nil) }
                 Button("Cancel", role: .cancel) {}

@@ -17,7 +17,8 @@ import Foundation
     private var timers: [String: Task<Void, Never>] = [:]
     var visible: [Page] {
         pages.filter {
-            (filter == nil || $0.kind == filter)
+            (revisions[$0.id] != nil || !$0.isEmpty)
+                && (filter == nil || $0.kind == filter)
                 && (query.isEmpty || $0.label.localizedCaseInsensitiveContains(query)
                     || $0.source.localizedCaseInsensitiveContains(query))
         }
@@ -31,7 +32,7 @@ import Foundation
     @Published private(set) var removed: Record?
     @Published private(set) var trash: [Record] = []
     var active: NotebookGroup? { groups.first { $0.id == activeID } }
-    private var workspace = UUID()
+    private(set) var workspace = UUID()
     private var watch: FolderWatch?
     private var pendingRefresh: Task<Void, Never>?
     private var history = EditHistory()
@@ -84,12 +85,17 @@ import Foundation
         remember()
     }
 
-    func rename(_ id: UUID, to title: String) throws {
-        guard let index = groups.firstIndex(where: { $0.id == id }) else {
-            throw Issue.message("This group changed. Try again.")
+    private func refreshNames() {
+        for index in groups.indices {
+            if let name = try? groups[index].folder().name, name != groups[index].name {
+                groups[index].name = name
+            }
         }
-        groups[index].name = try validatedName(title, excluding: id)
-        remember()
+    }
+
+    func displayName(_ group: NotebookGroup) -> String {
+        let duplicates = groups.filter { $0.name.localizedCaseInsensitiveCompare(group.name) == .orderedSame }
+        return duplicates.count > 1 ? group.location : group.name
     }
 
     func start() async {
@@ -98,7 +104,7 @@ import Foundation
     }
 
     func select(_ group: NotebookGroup) async {
-        guard groups.contains(group) else { return }
+        guard groups.contains(where: { $0.id == group.id }) else { return }
         do {
             try await flushBeforeSwitch()
             let source = try group.folder()
@@ -107,6 +113,7 @@ import Foundation
                 let data = try? source.bookmark()
             {
                 groups[i].bookmark = data
+                groups[i].name = source.name
             }
             remember()
         } catch { problem = error.localizedDescription }
@@ -121,23 +128,13 @@ import Foundation
         }
     }
 
-    func choose(_ url: URL, name: String = "", makeDefault: Bool = false, examples: Bool = false) async {
-        do { try await attach(url, name: name, makeDefault: makeDefault, examples: examples) } catch {
+    func choose(_ url: URL, makeDefault: Bool = false, examples: Bool = false) async {
+        do { try await attach(url, makeDefault: makeDefault, examples: examples) } catch {
             problem = error.localizedDescription
         }
     }
 
-    private func validatedName(_ title: String, excluding id: UUID? = nil) throws -> String {
-        let name = title.singleLine
-        guard !name.isEmpty,
-            !groups.contains(where: {
-                $0.id != id && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
-            })
-        else { throw Issue.message("Give this group a unique name.") }
-        return name
-    }
-
-    func attach(_ url: URL, name: String, makeDefault: Bool, examples: Bool) async throws {
+    func attach(_ url: URL, makeDefault: Bool, examples: Bool) async throws {
         try await flushBeforeSwitch()
         let folder = Folder(url)
         let data = try folder.bookmark()
@@ -151,8 +148,7 @@ import Foundation
                     "That folder is already linked to “\(existing.name)”. Open it from Groups.")
             }
         }
-        let label = try validatedName(name.isEmpty ? folder.name : name)
-        let group = NotebookGroup(name: label, bookmark: data)
+        let group = NotebookGroup(name: folder.name, bookmark: data)
         try await open(folder, groupID: group.id, examples: examples)
         groups.append(group)
         if makeDefault || home == nil { defaultID = group.id }
@@ -194,10 +190,46 @@ import Foundation
         try await open(folder, groupID: activeID, examples: true)
     }
 
+    // MARK: - Moving between groups
+
+    func move(_ id: String, from sourceID: UUID, to targetID: UUID) async throws {
+        guard !busy, activeID == sourceID, sourceID != targetID,
+            let source = shelf as? Folder, let target = groups.first(where: { $0.id == targetID }),
+            let page = pages.first(where: { $0.id == id }), !page.isEmpty
+        else {
+            throw Issue.message("Choose a saved document and a different linked folder.")
+        }
+        busy = true
+        defer { busy = false }
+        while saving.contains(id) { try await Task.sleep(for: .milliseconds(50)) }
+        if dirty.contains(id) { await flush(id) }
+        guard !dirty.contains(id), let revision = revisions[id] else {
+            throw Issue.message("Finish saving this document before moving it.")
+        }
+        let destination = try target.folder()
+        try await source.moveDocument(id: id, previous: revision, to: destination)
+        forget(id)
+    }
+
+    private func forget(_ id: String) {
+        history.discard(id)
+        timers.removeValue(forKey: id)?.cancel()
+        revisions.removeValue(forKey: id)
+        pages.removeAll { $0.id == id }
+        if selected == id {
+            selected = pages.first?.id
+            editorOpen = false
+        }
+    }
+
     // MARK: - Trash
 
     func discard(_ page: Page) async {
         guard !busy, pages.contains(where: { $0.id == page.id }) else { return }
+        if revisions[page.id] == nil, page.isEmpty {
+            closeDraft(page.id)
+            return
+        }
         busy = true
         defer { busy = false }
         let id = page.id
@@ -212,7 +244,6 @@ import Foundation
                 item = Record(
                     id: id, content: latest.source, revision: "", modified: Date().timeIntervalSince1970)
             }
-            history.discard(id)
             trash.insert(item, at: 0)
             removed = item
             undoTimer?.cancel()
@@ -220,13 +251,7 @@ import Foundation
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
                 self?.removed = nil
             }
-            timers.removeValue(forKey: id)?.cancel()
-            revisions.removeValue(forKey: id)
-            pages.removeAll { $0.id == id }
-            if selected == id {
-                selected = pages.first?.id
-                editorOpen = false
-            }
+            forget(id)
         } catch { problem = error.localizedDescription }
     }
 
@@ -355,6 +380,7 @@ import Foundation
             scheduleRefresh()
             return
         }
+        refreshNames()
         let ticket = workspace
         let before = revisions
         reading = true
@@ -370,6 +396,7 @@ import Foundation
     }
 
     func refresh() async {
+        refreshNames()
         guard let shelf, !busy else { return }
         busy = true
         defer { busy = false }
@@ -386,17 +413,21 @@ import Foundation
 
     // MARK: - Editing and autosave
 
+    func closeDraft(_ id: String) {
+        guard revisions[id] == nil, !saving.contains(id), !dirty.contains(id),
+            pages.first(where: { $0.id == id })?.isEmpty == true
+        else { return }
+        forget(id)
+    }
+
     func create(_ kind: Kind) {
-        let page = Page(kind)
-        pages.removeAll {
-            revisions[$0.id] == nil && !dirty.contains($0.id) && $0.title.isEmpty
-                && $0.source == Page($0.kind).source
-        }
-        insert(page)
+        guard !busy else { return }
+        if let selected { closeDraft(selected) }
+        insert(Page(kind))
     }
 
     func copyAsBoard() {
-        guard !busy, let list = current, list.kind == .list else { return }
+        guard !busy, let list = current, list.kind == .list, !list.isEmpty else { return }
         let board = list.asBoard()
         insert(board)
         scheduleSave(board.id)
@@ -421,6 +452,11 @@ import Foundation
                 from: pages[i], to: page, isolated: isolated, at: ProcessInfo.processInfo.systemUptime)
         }
         pages[i] = page
+        if page.isEmpty, revisions[page.id] == nil, !saving.contains(page.id) {
+            timers.removeValue(forKey: page.id)?.cancel()
+            dirty.remove(page.id)
+            return
+        }
         scheduleSave(page.id)
     }
 

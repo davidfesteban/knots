@@ -13,6 +13,7 @@ import Foundation
         try await testProseAndUndo(dir)
         try await testGroups(dir)
         try await testExternalImport(dir)
+        try await testMoveAndDrafts(dir)
         let folder = Folder(dir)
         let restored = try Folder.restore(folder.bookmark())
         precondition(restored.name == folder.name)
@@ -51,7 +52,7 @@ import Foundation
         let lib = Library(defaults: prefs)
         let personal = root.appendingPathComponent("Knots", isDirectory: true)
         try FileManager.default.createDirectory(at: personal, withIntermediateDirectories: true)
-        await lib.choose(personal, name: "Personal", makeDefault: true, examples: true)
+        await lib.choose(personal, makeDefault: true, examples: true)
         precondition(lib.problem == nil && lib.pages.count == 4)
         let home = lib.groups[0]
         var note = lib.current!
@@ -59,18 +60,12 @@ import Foundation
         lib.update(note)
         let extra = root.appendingPathComponent("Second")
         try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: false)
-        try await lib.attach(extra, name: "Travel", makeDefault: false, examples: false)
+        try await lib.attach(extra, makeDefault: false, examples: false)
         precondition(lib.groups.count == 2 && lib.pages.isEmpty)
-        let second = lib.groups[1]
-        do {
-            try lib.rename(second.id, to: " personal ")
-            fatalError("Renamed to a duplicate group")
-        } catch { precondition(lib.groups[1] == second) }
-        try lib.rename(second.id, to: " Work ")
         let travel = lib.groups[1]
-        precondition(travel.name == "Work")
+        precondition(home.name == "Knots" && travel.name == "Second")
         do {
-            try await lib.attach(extra, name: "Duplicate", makeDefault: false, examples: false)
+            try await lib.attach(extra, makeDefault: false, examples: false)
             fatalError("Duplicate group")
         } catch {}
         await lib.select(home)
@@ -80,7 +75,7 @@ import Foundation
         let restarted = Library(defaults: prefs)
         await restarted.start()
         precondition(restarted.activeID == home.id && restarted.pages.count == 4)
-        precondition(restarted.groups[1].name == "Work")
+        precondition(restarted.groups[1].name == "Second")
         await restarted.select(travel)
         restarted.create(.note)
         var new = restarted.current!
@@ -129,6 +124,7 @@ import Foundation
         let library = Library(defaults: prefs)
         await library.start()
         precondition(library.groups.count == 1 && library.activeID == id && library.defaultID == id)
+        precondition(library.active?.name == url.lastPathComponent)
         library.create(.list)
         var list = library.current!
         list.title = "Trip"
@@ -164,6 +160,81 @@ import Foundation
         precondition(page.text == "xxx" && !history.canUndo(page))
         precondition(history.undo(changed)?.source == other.source)
         print("Undo limit, typing intervals and independent documents passed")
+    }
+
+    @MainActor static func testMoveAndDrafts(_ root: URL) async throws {
+        let suite = "knots-move-" + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite) }
+        let lib = Library(defaults: prefs)
+        let input = root.appendingPathComponent("From")
+        let output = root.appendingPathComponent("To")
+        for url in [output, input] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            try await lib.attach(url, makeDefault: false, examples: false)
+        }
+        let to = lib.groups[0].id
+        let from = lib.groups[1].id
+        let source = Folder(input)
+        let target = Folder(output)
+        for kind in Kind.allCases {
+            lib.create(kind)
+            var draft = lib.current!
+            draft.title = "Transient"
+            lib.update(draft)
+            draft.title = "  "
+            lib.update(draft)
+            precondition(lib.visible.isEmpty && lib.dirty.isEmpty)
+            await lib.flushAll()
+            lib.closeDraft(draft.id)
+            let files = try await source.read()
+            precondition(lib.pages.isEmpty && files.isEmpty)
+        }
+
+        for kind in Kind.allCases {
+            lib.create(kind)
+            var page = lib.current!
+            switch kind {
+            case .note: page.text = "A title is optional"
+            case .list: page.rows = [Row(text: "To do"), Row(text: "Finished", checked: true)]
+            case .board:
+                page.lanes[2].cards = [Row(text: "Finished")]
+                precondition(page.lanes.filter(\.isDone).count == 1)
+            }
+            lib.update(page)
+            try await lib.move(page.id, from: from, to: to)
+            let moved = try target.document(page.id, inTrash: false)
+            let remaining = try await source.read()
+            precondition(remaining.isEmpty && moved.content == page.source && lib.pages.isEmpty)
+        }
+
+        let original = try await source.save(id: "Same.md", content: "# Source\n\nBody", previous: nil)
+        let twin = try await target.save(id: "Same.md", content: "# Other\n\nDifferent", previous: nil)
+        await lib.refresh()
+        do {
+            try await lib.move(original.id, from: from, to: to)
+            fatalError("Overwrote a file in the other group")
+        } catch {}
+        let kept = try target.document(twin.id, inTrash: false)
+        precondition(kept.content == twin.content && lib.current?.title == "Source")
+        _ = try await target.setTrash(id: twin.id, previous: twin.revision, trash: true)
+        let newer = try await source.save(
+            id: original.id, content: "# New\n\nEdited", previous: original.revision)
+        do {
+            try await lib.move(original.id, from: from, to: to)
+            fatalError("Moved an externally changed file")
+        } catch {}
+        let current = try source.document(newer.id, inTrash: false)
+        precondition(current.content == newer.content)
+        await lib.refresh()
+        try await lib.move(newer.id, from: from, to: to)
+        await lib.select(lib.groups[0])
+        precondition(lib.pages.count == 4 && lib.active?.name == "To")
+        do {
+            try await lib.move(newer.id, from: from, to: to)
+            fatalError("Accepted a drag from an inactive group")
+        } catch {}
+        print("Blank drafts, three document moves, pending saves, collisions and stale drags passed")
     }
 
     @MainActor static func testExternalImport(_ root: URL) async throws {
@@ -214,8 +285,8 @@ import Foundation
                 to: url.appendingPathComponent("same.md"), atomically: true, encoding: .utf8)
         }
         let lib = Library(defaults: prefs)
-        await lib.choose(folders[0], name: "First")
-        await lib.choose(folders[1], name: "Second", makeDefault: true)
+        await lib.choose(folders[0])
+        await lib.choose(folders[1], makeDefault: true)
         precondition(lib.problem == nil && lib.groups.count == 2 && lib.current?.title == "beta")
         await lib.select(lib.groups[0])
         precondition(lib.current?.title == "alpha")

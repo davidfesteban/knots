@@ -53,7 +53,7 @@ struct Preferences: View {
                                 HStack {
                                     Image(systemName: "folder")
                                     VStack(alignment: .leading) {
-                                        Text(group.name).fontWeight(.medium)
+                                        Text(library.displayName(group)).fontWeight(.medium)
                                         Text(
                                             group.id == library.defaultID
                                                 ? "Default local space" : "Folder"

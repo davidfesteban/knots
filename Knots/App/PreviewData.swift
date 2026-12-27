@@ -32,11 +32,11 @@
                 UUID().uuidString)
             let personal = path.appendingPathComponent("Knots", isDirectory: true)
             try? FileManager.default.createDirectory(at: personal, withIntermediateDirectories: true)
-            await library.choose(personal, name: "Personal", makeDefault: true, examples: true)
+            await library.choose(personal, makeDefault: true, examples: true)
             if args.contains("--groups"), let home = library.home {
                 let other = path.appendingPathComponent("Ideas")
                 try? FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-                await library.choose(other, name: "Ideas")
+                await library.choose(other)
                 await library.select(home)
             }
             if args.contains("--board") || args.contains("--list") {

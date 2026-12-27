@@ -34,7 +34,8 @@ struct GroupStore {
         }
         return try JSONDecoder().decode([SavedGroup].self, from: data).compactMap { group in
             guard let bookmark = group.bookmark else { return nil }
-            return NotebookGroup(id: group.id, name: group.name, bookmark: bookmark)
+            let name = (try? Folder.restore(bookmark).name) ?? group.name
+            return NotebookGroup(id: group.id, name: name, bookmark: bookmark)
         }
     }
 

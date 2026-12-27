@@ -108,7 +108,7 @@
             let content = args["markdown"] as? String ?? ""
             func save(_ id: String, kind: Kind, previous: String?) async throws -> Object {
                 let page = Page(file: id, content: content)
-                guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                guard !page.isEmpty, !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                     content.utf16.count <= 512000, page.kind == kind, kind == .note || !page.raw
                 else { throw Issue.message("Check document size and format. " + layout) }
                 return info(try await folder.save(id: id, content: content, previous: previous))

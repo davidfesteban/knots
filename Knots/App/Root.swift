@@ -96,7 +96,8 @@ struct Root: View {
             Editor(
                 page: Binding(
                     get: { library.pages.first(where: { $0.id == page.id }) ?? page },
-                    set: { if library.activeID == group { library.update($0) } }), assist: $assist
+                    set: { if library.activeID == group { library.update($0) } }), assist: $assist,
+                group: group
             )
             .id((library.activeID?.uuidString ?? "") + page.id).environmentObject(library)
         } else {
