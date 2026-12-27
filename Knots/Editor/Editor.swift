@@ -243,7 +243,7 @@ struct Editor: View {
                         palette.accent)
                 }.disabled(page.isEmpty)
             }
-            if hideDone || page.done > 0 { doneButton }
+            doneButton
             ProgressView(value: Double(page.done), total: Double(max(1, page.rows.count))).tint(
                 palette.accent)
             ScrollView {
