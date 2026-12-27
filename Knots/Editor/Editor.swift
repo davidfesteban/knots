@@ -109,18 +109,7 @@ struct Editor: View {
             }
             switch page.kind {
             case .board:
-                HStack {
-                    Text(page.summary).foregroundStyle(palette.muted)
-                    Spacer()
-                    Button {
-                        rename(nil)
-                    } label: {
-                        Label("Column", systemImage: "plus").foregroundStyle(palette.accent)
-                    }
-                }.font(.subheadline).padding(.top, 10).padding(.bottom, 24)
-                if page.lanes.contains(where: \.isDone) {
-                    doneButton.padding(.bottom, 12)
-                }
+                actionRow.padding(.bottom, 8)
                 GeometryReader { geo in
                     VStack(alignment: .leading, spacing: 12) {
                         if geo.size.width < 550 {
@@ -219,33 +208,57 @@ struct Editor: View {
         #endif
     }
 
-    private var doneButton: some View {
-        Button {
-            commitEntry()
-            hideDone.toggle()
-        } label: {
-            Label(hideDone ? "Show done" : "Hide done", systemImage: hideDone ? "eye" : "eye.slash")
-                .font(.subheadline.weight(.medium)).frame(minHeight: 32)
-        }.foregroundStyle(palette.accent)
-            .frame(maxWidth: .infinity, alignment: .trailing)
+    private var actionRow: some View {
+        let compactCount = page.kind == .list ? "\(page.done)/\(page.rows.count)" : "\(page.count) cards"
+        return ViewThatFits(in: .horizontal) {
+            actions(summary: page.summary)
+            actions(summary: compactCount)
+            actions(summary: compactCount).labelStyle(.iconOnly)
+        }
+        .font(.subheadline)
+        .foregroundStyle(palette.accent)
+        .lineLimit(1)
     }
 
-    var checklist: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Text(page.summary).font(.subheadline).foregroundStyle(palette.muted)
-                Spacer()
+    private func actions(summary: String) -> some View {
+        HStack(spacing: 12) {
+            Text(summary).foregroundStyle(palette.muted).accessibilityLabel(page.summary)
+            Spacer(minLength: 0)
+            if page.kind == .list || page.lanes.contains(where: \.isDone) {
+                Button {
+                    commitEntry()
+                    hideDone.toggle()
+                } label: {
+                    Label(hideDone ? "Show done" : "Hide done", systemImage: hideDone ? "eye" : "eye.slash")
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .help(hideDone ? "Show done" : "Hide done")
+            }
+            if page.kind == .list {
                 Button {
                     commitEntry()
                     library.copyAsBoard()
                 } label: {
-                    Label("Copy as board", systemImage: Kind.board.icon).font(.subheadline).foregroundStyle(
-                        palette.accent)
-                }.disabled(page.isEmpty)
+                    Label("Copy as board", systemImage: Kind.board.icon)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.disabled(page.isEmpty).help("Copy as board")
+            } else {
+                Button {
+                    rename(nil)
+                } label: {
+                    Label("Column", systemImage: "plus")
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Add column").help("Add column")
             }
-            doneButton
+        }
+    }
+
+    var checklist: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            actionRow
             ProgressView(value: Double(page.done), total: Double(max(1, page.rows.count))).tint(
-                palette.accent)
+                palette.accent
+            ).padding(.bottom, 18)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach($page.rows) { $row in

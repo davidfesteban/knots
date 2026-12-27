@@ -9,8 +9,8 @@ Choose **Select folder or iCloud Drive**. Use a dedicated folder. Knots edits ex
 | Create | Mac shortcut | Try this |
 | --- | --- | --- |
 | Note | ⌘N | Start typing. Search the group by title or body text. |
-| List | ⌘L | Press Return to add each item. Tap a circle to complete it. Choose **Hide done** below **Copy as board** at any time, even before you check the first item. **Copy as board** creates an independent board with completed items in Done. |
-| Board | ⌘B | Swipe between columns on iPhone. Use the arrows menu to move a card or drag it to a visible column. Tap its text to edit. Rename or remove empty columns from the column menu. **Hide done** hides cards in columns named Done. The column remains a drop target. |
+| List | ⌘L | Press Return to add each item. Tap a circle to complete it. Choose **Hide done** to the left of **Copy as board** at any time, even before you check the first item. **Copy as board** creates an independent board with completed items in Done. |
+| Board | ⌘B | Swipe between columns on iPhone. Use the arrows menu to move a card or drag it to a visible column. Tap its text to edit. Rename or remove empty columns from the column menu. **Hide done** beside **+ Column** hides cards in columns named Done. The column remains a drop target. |
 
 <p>
   <img src="preview/groups.png" width="216" alt="Two folder groups on iPhone">
