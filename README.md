@@ -1,18 +1,53 @@
 # Knots
 
-**Markdown notes, checklists and Kanban boards for Mac, iPhone and iPad.**
+**Notes, checklists and Kanban boards saved as Markdown files on iPhone, iPad and Mac.**
 
-Pick a folder and start writing. Keep it on your device or choose the same iCloud Drive folder on each device. Your notes stay readable in any text editor. No Knots account or subscription.
+Choose a folder and start writing. Keep it on your device for offline use, or open the same iCloud Drive folder on each device to sync. Knots edits your files in place. You can open them in any text editor.
 
-[Website](https://knots.paluv.de/) · [User guide](docs/Guide.md) · [Build](#build) · [Privacy](https://knots.paluv.de/privacy/) · [Support](https://knots.paluv.de/support/)
+[Website](https://knots.paluv.de/) · [User guide](docs/Guide.md) · [Roadmap](#roadmap) · [Build](#build) · [Privacy](https://knots.paluv.de/privacy/) · [Support](https://knots.paluv.de/support/)
 
-![A Kanban board in Knots on Mac](docs/preview/Mac.png)
+![A trip to Lisbon organized into To do, Doing and Done columns in Knots on Mac](docs/preview/Mac.png)
 
-- **Write** with headings, bold text, highlighted code, tables, formulas and linked charts.
-- **Plan** with a checklist. Copy it to a board whenever you want to move tasks between columns.
-- **Use [Siri and Shortcuts](docs/Guide.md#siri-and-shortcuts)** to capture a note, add a task or move a card. Seven actions come with the app.
-- **Edit with AI** on supported Apple devices or use Sushi on Mac. Review each suggestion before applying it.
-- **Connect an agent** with [local MCP on Mac](docs/Guide.md#local-mcp-on-mac). This optional setting grants direct access to every linked folder.
+## Try it in a minute
+
+1. Open Knots and choose **Select folder or iCloud Drive**. Start with an empty folder. Each folder you link becomes a group.
+2. Create a list called **Weekend trip**. Add a few tasks, then check one off.
+3. Choose **Copy as board**. The completed task lands in **Done**. Use the arrows on another card to move it to **Doing**. Your original list stays separate.
+4. Open the folder in Files or Finder. The checklist and board are saved as [Markdown](docs/Guide.md#file-format) with the suffixes `.list.md` and `.board.md`.
+
+## Inside Knots
+
+<p>
+  <img src="docs/preview/tools.png" width="30%" alt="Formatting and insertion tools in an iPhone note">
+  <img src="docs/preview/plot.png" width="30%" alt="A bar chart linked to a table in the same note">
+  <img src="docs/preview/board.png" width="30%" alt="The Lisbon board with a column picker on iPhone">
+</p>
+
+- **Write** with headings, bold text and syntax-highlighted code. Add a table, calculate totals with formulas and link a chart to the result.
+- **Organize** by dragging documents between groups. Hide completed items on one list or board without changing the others.
+- **Capture** a thought with Siri or add a task through one of seven built-in [Shortcuts actions](docs/Guide.md#siri-and-shortcuts).
+- **Recover** a deleted document from [Trash](docs/Guide.md#trash) or undo recent edits.
+
+## Privacy and optional AI
+
+Knots needs no account, subscription or developer server. The app has no analytics SDK or tracking pixels.
+
+The [writing assistant](docs/Guide.md#writing-assistant) can use Apple Intelligence on supported devices or a local Sushi model on Mac. It receives the open document and your request. You decide whether to apply the edit.
+
+[Local MCP on Mac](docs/Guide.md#local-mcp-on-mac) is off by default. Enabling it gives local clients running as you direct read, write and delete access to **all linked folders**. A connected agent may send content to its own provider.
+
+## Roadmap
+
+The next priority is making it faster to capture a thought or check off a task on iPhone. These are proposals, and the order may change.
+
+| Priority | What we want to make possible |
+| --- | --- |
+| Next · Quick capture | Start a note from the Lock Screen, tick off tasks in a Home Screen widget, pin favorite documents and save links from the share sheet. |
+| Then · Find and organize | Search across groups, reorder tasks and columns, and reuse templates for recurring lists and notes. |
+| Later · Reminders | Set due dates, repeat tasks and receive local notifications. |
+| Exploring · Files and privacy | Keep attachments alongside Markdown, recover earlier versions and protect access to selected groups with Face ID or Touch ID. |
+
+[Suggest a feature or report a bug](https://github.com/davidfesteban/knots/issues). Tell us what you were trying to do and which device you used. Please leave private notes out of public issues.
 
 ## Build
 
