@@ -9,6 +9,22 @@ private struct DocumentDrag: Codable, Transferable {
     }
 }
 
+struct CutDocumentButton: View {
+    @EnvironmentObject private var library: Library
+    let page: Page
+    var body: some View {
+        if library.groups.count > 1 {
+            Button {
+                let ticket = library.workspace
+                Task { if ticket == library.workspace { await library.cut(page.id) } }
+            } label: {
+                Label("Cut to move", systemImage: "scissors")
+            }
+            .disabled(page.isEmpty)
+        }
+    }
+}
+
 struct MoveMenu: View {
     @EnvironmentObject private var library: Library
     let page: Page
@@ -249,6 +265,7 @@ struct DocumentList: View {
             Label("Move down", systemImage: "arrow.down")
         }
         .disabled(library.visible.last?.id == page.id)
+        CutDocumentButton(page: page)
         MoveMenu(page: page)
         trashButton(page)
     }

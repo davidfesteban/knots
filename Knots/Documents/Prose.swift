@@ -75,7 +75,11 @@ struct Prose {
             let start = run.visible.location
             let stop = NSMaxRange(run.visible)
             if run.heading {
-                if range.location < start && NSMaxRange(range) >= start {
+                if range.location == start && NSMaxRange(range) >= stop && range.length > 0
+                    && replacement.isEmpty
+                {
+                    raw.location = min(raw.location, run.marker.location)
+                } else if range.location < start && NSMaxRange(range) >= start {
                     end = max(end, NSMaxRange(run.marker))
                 }
                 continue

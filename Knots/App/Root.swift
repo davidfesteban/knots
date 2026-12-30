@@ -34,6 +34,7 @@ struct Root: View {
                 #endif
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { ModelDownload(local: writing.local, compact: true) }
         .background(Backdrop()).foregroundStyle(palette.ink).tint(palette.accent)
         .preferredColorScheme(palette.dark ? .dark : .light)
         .disabled(library.busy)
@@ -76,8 +77,8 @@ struct Root: View {
             // Some file providers deliver no directory events for in-place edits.
             var passes = 0
             while !Task.isCancelled {
-                let soon = passes < 3 || (library.sync.pending && passes < 12)
-                do { try await Task.sleep(for: .seconds(soon ? 2 : 10)) } catch { break }
+                let delay = passes < 3 ? 2 : (library.sync.pending || library.checking ? 4 : 10)
+                do { try await Task.sleep(for: .seconds(delay)) } catch { break }
                 await library.poll()
                 passes += 1
             }

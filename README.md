@@ -23,9 +23,9 @@ Choose a folder and start writing. Keep it on your device for offline use, or op
   <img src="docs/preview/board.png" width="30%" alt="The Lisbon board with a column picker on iPhone">
 </p>
 
-- **Write** with headings, bold text and syntax-highlighted code. Add a table, calculate totals with formulas and link a chart to the result.
+- **Write** with headings, bold text and syntax-highlighted code. Add a table, let formulas fill down as you add rows and chart the results.
 - **Organize** by dragging documents into order or moving them between groups. Hide completed items on one list or board without changing the others.
-- **Capture** a thought with on-device dictation or Siri, or add a task through one of seven built-in [Shortcuts actions](docs/Guide.md#siri-and-shortcuts).
+- **Capture** a thought with [on-device dictation in your language](docs/Guide.md#voice-notes) or Siri, or add a task through one of seven built-in [Shortcuts actions](docs/Guide.md#siri-and-shortcuts).
 - **Recover** a deleted document from [Trash](docs/Guide.md#trash) or undo recent edits.
 
 ## Privacy and optional AI

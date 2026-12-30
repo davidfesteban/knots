@@ -78,6 +78,26 @@ struct Sidebar: View {
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if let cut = library.cutDocument {
+                let ready = cut.group != library.activeID
+                HStack(spacing: 8) {
+                    Image(systemName: "scissors")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(cut.title).fontWeight(.medium).lineLimit(1)
+                        if !ready { Text("Choose another group").font(.caption) }
+                    }
+                    Spacer(minLength: 0)
+                    if ready {
+                        Button("Paste here") { Task { await library.pasteDocument() } }
+                            .fontWeight(.semibold).foregroundStyle(palette.accent)
+                    }
+                    Button {
+                        library.cancelCut()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 30, height: 36)
+                    }.accessibilityLabel("Cancel move")
+                }.font(.subheadline).padding(8).panel(palette, fill: palette.card, radius: 12)
+            }
             DocumentList()
             if let item = library.removed {
                 HStack {

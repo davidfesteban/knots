@@ -53,6 +53,7 @@ struct Assistant: View {
                     VStack(alignment: .leading, spacing: 16) {
                         ProviderPicker(title: "Provider", selection: $provider)
                             .pickerStyle(.menu).disabled(waiting)
+                        if provider != .embedded { ModelDownload(local: local) }
                         providerDetails
                         TextField("Describe your edit", text: $prompt, axis: .vertical).textFieldStyle(
                             .roundedBorder)
@@ -178,9 +179,8 @@ struct ModelControls: View {
             Text("Qwen 2.5 · 1.5B · 4-bit").font(.headline)
             if !LocalModel.supported {
                 Text("Requires Apple silicon with at least 6 GB of memory and a compatible GPU.")
-            } else if let value = local.progress {
-                ProgressView(value: value)
-                Button("Cancel download") { local.cancel() }
+            } else if local.progress != nil {
+                ModelDownload(local: local)
             } else if local.installed {
                 Text("Ready offline. Short documents stay on this device.")
                 Button("Remove model", role: .destructive) { confirmRemoval = true }
@@ -196,5 +196,46 @@ struct ModelControls: View {
             }
             if let error = local.error { Text(error).foregroundStyle(.red) }
         }.font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Reuse the same observable download in Settings, the editor and the main window.
+struct ModelDownload: View {
+    @ObservedObject var local: LocalModel
+    var compact = false
+
+    var body: some View {
+        if let value = local.progress {
+            let percent = value.formatted(.percent.precision(.fractionLength(0)))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text(value >= 1 ? "Checking Qwen…" : "Downloading Qwen")
+                        .font(.subheadline.weight(.medium))
+                    Spacer(minLength: 4)
+                    Text(percent).font(.subheadline.monospacedDigit())
+                    Button {
+                        local.cancel()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            .frame(width: 26, height: 26)
+                    }.buttonStyle(.plain).accessibilityLabel("Cancel Qwen download")
+                }
+                ProgressView(value: value).progressViewStyle(.linear)
+                    .accessibilityLabel("Qwen download").accessibilityValue(percent)
+                if !compact {
+                    let bytes = Int64(value * Double(ModelFiles.totalBytes))
+                    Text(
+                        bytes.formatted(.byteCount(style: .file)) + " of "
+                            + ModelFiles.totalBytes.formatted(.byteCount(style: .file))
+                    )
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .padding(compact ? 11 : 0)
+            .frame(maxWidth: compact ? 390 : .infinity)
+            .background { if compact { RoundedRectangle(cornerRadius: 16).fill(.regularMaterial) } }
+            .padding(.horizontal, compact ? 12 : 0)
+        }
     }
 }

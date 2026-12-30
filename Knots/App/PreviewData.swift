@@ -11,8 +11,15 @@
                 let files = ModelFiles(root: root)
                 var status: Int32 = 1
                 do {
-                    try await files.download { _ in }
                     let model = LocalModel(files: files)
+                    model.install()
+                    var points = Set<Int>()
+                    while let progress = model.progress {
+                        points.insert(Int(progress * 100))
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    guard model.installed else { throw Issue.message(model.error ?? "Download failed") }
+                    print("Sampled download percentages", points.sorted())
                     let result = try await model.edit(
                         "Replace Monday with Friday. Return the revised Markdown only. Keep the title.",
                         document: "# Trip\n\nLeave Monday.")

@@ -81,7 +81,11 @@ struct Preferences: View {
                 #endif
                 Section("Writing assistant") {
                     ProviderPicker(title: "Local model", selection: $provider)
-                    if provider == .embedded { ModelControls(local: local) }
+                    if provider == .embedded {
+                        ModelControls(local: local)
+                    } else {
+                        ModelDownload(local: local)
+                    }
                     Text("Use Edit with AI in a document’s menu to preview a change before applying it.")
                 }
             }.formStyle(.grouped).autocorrectionDisabled()

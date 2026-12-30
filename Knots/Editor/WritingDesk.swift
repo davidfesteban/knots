@@ -265,6 +265,7 @@ private struct GridEditor: View {
     @Binding var grid: Grid
     let palette: Palette
     @FocusState private var editing: Int?
+    @State private var noNumbers = false
     @State private var width: CGFloat = 290
     var cellWidth: CGFloat { max(108, (width - 26) / CGFloat(grid.titles.count) - 2) }
     var body: some View {
@@ -307,9 +308,10 @@ private struct GridEditor: View {
             GeometryReader { proxy in
                 Color.clear.onChange(of: proxy.size.width, initial: true) { _, w in width = w }
             })
-        HStack(spacing: 18) {
+        HStack(spacing: 12) {
             Button("Row", systemImage: "plus") {
-                grid.rows.append(Array(repeating: "", count: grid.titles.count))
+                editing = nil
+                grid.addRow()
             }.disabled(grid.rows.count >= 200)
             Button("Column", systemImage: "plus") {
                 var updated = grid
@@ -317,8 +319,33 @@ private struct GridEditor: View {
                 for i in updated.rows.indices { updated.rows[i].append("") }
                 grid = updated
             }.disabled(grid.titles.count >= 26)
+            Menu {
+                ForEach(Grid.Summary.allCases, id: \.self) { summary in
+                    Button(summary.rawValue) {
+                        editing = nil
+                        grid.setSummary(summary)
+                        noNumbers = grid.summary != summary
+                    }
+                }
+                if grid.summary != nil {
+                    Button("Remove summary", role: .destructive) {
+                        editing = nil
+                        grid.setSummary(nil)
+                    }
+                }
+            } label: {
+                Label("Formula", systemImage: "sum")
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .disabled(grid.rows.count >= 200 && grid.summary == nil)
         }.font(.subheadline.weight(.medium))
-        Text("Try =SUM(B1:B3) or =B1/12. Tap a result to edit.").font(.caption).foregroundStyle(palette.muted)
+        Text(
+            noNumbers
+                ? "Keep labels in column A and enter numbers in another column."
+                : "Use Formula to summarize columns. A calculation like =B1/12 fills down as you add rows."
+        )
+        .onChange(of: grid) { _, _ in noNumbers = false }
+        .font(.caption).foregroundStyle(palette.muted)
     }
 }
 
@@ -364,7 +391,8 @@ private struct LinkedChart: View {
                         Text("Line").tag("line")
                     }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 145)
                 }
-                let points = grid.values().enumerated().compactMap { i, row -> Point? in
+                let points = grid.values().prefix(grid.dataCount).enumerated().compactMap {
+                    i, row -> Point? in
                     guard row.indices.contains(part.series), let number = Double(row[part.series]),
                         number.isFinite
                     else { return nil }

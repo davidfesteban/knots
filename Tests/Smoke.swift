@@ -14,6 +14,8 @@ import Foundation
         try await testGroups(dir)
         try await testExternalImport(dir)
         try await testOrderAndSync(dir)
+        try await testInteractions(dir)
+        testSmartTable()
         try await testMoveAndDrafts(dir)
         let folder = Folder(dir)
         let restored = try Folder.restore(folder.bookmark())

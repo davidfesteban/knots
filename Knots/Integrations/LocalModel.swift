@@ -13,12 +13,17 @@ import Foundation
 struct ModelFiles {
     let directory: URL
     static let revision = "8b403126fc14f14cfc99bb4cfa72ecbc129ea677"
-    static let assets: [(name: String, digest: String)] = [
-        ("config.json", "636d3e2a15e8914b8cf82b05cc2288a811f9bd93c3bf1afc00cab701a70b47c0"),
-        ("tokenizer_config.json", "f7c61e32b7a17d19bf8e7037dcb74079a833e53ea9801f24008cac68458f03b7"),
-        ("tokenizer.json", "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"),
-        ("model.safetensors", "0979f33d1bc58afcf696d13f57977644e7b11a6f0eec3e631d8e9463d18c0717"),
+    static let assets: [(name: String, bytes: Int64, digest: String)] = [
+        ("config.json", 784, "636d3e2a15e8914b8cf82b05cc2288a811f9bd93c3bf1afc00cab701a70b47c0"),
+        ("tokenizer_config.json", 7308, "f7c61e32b7a17d19bf8e7037dcb74079a833e53ea9801f24008cac68458f03b7"),
+        ("tokenizer.json", 7_031_673, "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"),
+        (
+            "model.safetensors", 868_628_559,
+            "0979f33d1bc58afcf696d13f57977644e7b11a6f0eec3e631d8e9463d18c0717"
+        ),
     ]
+
+    static let totalBytes = assets.reduce(Int64.zero) { $0 + $1.bytes }
 
     init(root: URL = .applicationSupportDirectory) {
         directory = root.appending(path: "Knots/Models/Qwen2.5-1.5B-4bit", directoryHint: .isDirectory)
@@ -42,19 +47,19 @@ struct ModelFiles {
         defer { try? manager.removeItem(at: staging) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
-        let delegate = DownloadProgress(report: progress)
-        for (name, digest) in Self.assets {
+        var completed: Int64 = 0
+        for (name, bytes, digest) in Self.assets {
             try Task.checkCancellation()
             let url = URL(
                 string:
                     "https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit/resolve/\(Self.revision)/\(name)"
             )!
-            let (file, response) = try await session.download(for: URLRequest(url: url), delegate: delegate)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                throw Issue.message("The model download failed. Check your connection and try again.")
-            }
+            let file = staging.appending(path: name)
+            try await Self.transfer(
+                url, into: file, session: session, completed: completed, progress: progress)
+            completed += bytes
+            progress(Double(completed) / Double(Self.totalBytes))
             try Self.verify(file, digest: digest)
-            try manager.moveItem(at: file, to: staging.appending(path: name))
         }
         try Task.checkCancellation()
         try manager.moveItem(at: staging, to: directory)
@@ -73,20 +78,37 @@ struct ModelFiles {
         }
     }
 
-    private final class DownloadProgress: NSObject, URLSessionDownloadDelegate {
-        let report: @Sendable (Double) -> Void
-        init(report: @escaping @Sendable (Double) -> Void) { self.report = report }
-        func urlSession(
-            _ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL
-        ) {}
-        func urlSession(
-            _ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-            totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
-        ) {
-            if downloadTask.originalRequest?.url?.pathExtension == "safetensors" {
-                report(min(1, Double(totalBytesWritten) / 868_628_559))
+    /// The async download convenience method can suppress delegate progress. Read the
+    /// download task's byte counter instead, including when the server redirects to a CDN.
+    private static func transfer(
+        _ url: URL, into file: URL, session: URLSession, completed: Int64,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        let (events, completion) = AsyncThrowingStream<Void, Error>.makeStream()
+        let transfer = session.downloadTask(with: url) { location, response, error in
+            do {
+                if let error { throw error }
+                guard let location, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw Issue.message("The model download failed. Check your connection and try again.")
+                }
+                try FileManager.default.moveItem(at: location, to: file)
+                completion.finish()
+            } catch { completion.finish(throwing: error) }
+        }
+        let meter = Task {
+            while !Task.isCancelled {
+                let received = max(0, transfer.countOfBytesReceived)
+                progress(min(1, Double(completed + received) / Double(totalBytes)))
+                try await Task.sleep(for: .milliseconds(120))
             }
         }
+        defer {
+            meter.cancel()
+            transfer.cancel()
+        }
+        transfer.resume()
+        for try await _ in events {}
+        try Task.checkCancellation()
     }
 }
 
@@ -97,6 +119,7 @@ struct ModelFiles {
     @Published private(set) var error: String?
     private let files: ModelFiles
     private var download: Task<Void, Never>?
+    private var attempt = UUID()
 
     init(files: ModelFiles = ModelFiles()) {
         self.files = files
@@ -116,6 +139,8 @@ struct ModelFiles {
         guard Self.supported, progress == nil, !installed else { return }
         progress = 0
         error = nil
+        let ticket = UUID()
+        attempt = ticket
         download = Task {
             defer {
                 progress = nil
@@ -124,7 +149,9 @@ struct ModelFiles {
             do {
                 try await files.download { value in
                     Task { @MainActor in
-                        guard let prior = self.progress, value - prior >= 0.005 else { return }
+                        guard self.attempt == ticket, let prior = self.progress, value > prior,
+                            value == 1 || value - prior >= 0.002
+                        else { return }
                         self.progress = value
                     }
                 }

@@ -16,6 +16,16 @@ import Foundation
     @Published private(set) var order: DocumentOrder?
     private var pendingFiles = Set<String>()
     private var generation = 0
+    let finishEntries = PassthroughSubject<Void, Never>()
+    private var clearedRows = [String: Set<UUID>]()
+
+    struct CutDocument {
+        let group: UUID
+        let id: String
+        let title: String
+        let revision: String
+    }
+    @Published private(set) var cutDocument: CutDocument?
 
     var status: String {
         if !dirty.isEmpty { return writing || !timers.isEmpty ? "Saving…" : "Unsaved edits" }
@@ -132,10 +142,9 @@ import Foundation
 
     private func flushBeforeSwitch() async throws {
         guard !busy else { throw Issue.message("Another operation is in progress.") }
-        while writing { try await Task.sleep(for: .milliseconds(50)) }
         await flushAll()
         guard dirty.isEmpty, !writing else {
-            throw Issue.message("Finish saving changes before switching groups.")
+            throw Issue.message(problem ?? "Finish saving changes before switching groups.")
         }
     }
 
@@ -186,6 +195,7 @@ import Foundation
                 throw error
             }
         }
+        if cutDocument?.group == group.id { cancelCut() }
         groups.removeAll { $0.id == group.id }
         if group.id == defaultID { defaultID = groups.first?.id }
         remember()
@@ -203,6 +213,47 @@ import Foundation
 
     // MARK: - Moving between groups
 
+    /// Keep a revision, never the document body, in the app-local clipboard.
+    func cut(_ id: String) async {
+        guard !busy, let source = activeID else { return }
+        busy = true
+        defer { busy = false }
+        await flushAll()
+        guard dirty.isEmpty, let item = pages.first(where: { $0.id == id }), !item.isEmpty,
+            let revision = revisions[id]
+        else { return }
+        cutDocument = CutDocument(group: source, id: id, title: item.label, revision: revision)
+    }
+
+    func cancelCut() { cutDocument = nil }
+
+    func pasteDocument() async {
+        guard !busy, let cut = cutDocument, let target = activeID, target != cut.group,
+            let group = groups.first(where: { $0.id == cut.group }), let destination = shelf as? Folder
+        else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            await flushAll()
+            guard dirty.isEmpty else { return }
+            guard !pages.contains(where: { $0.id == cut.id }), !pendingFiles.contains(cut.id) else {
+                throw Issue.message(
+                    "This group already contains a file with that name. The original is unchanged.")
+            }
+            let source = try group.folder()
+            try await source.moveDocument(id: cut.id, previous: cut.revision, to: destination)
+            cutDocument = nil
+            savedLocally()
+            let snapshot = try await destination.snapshot()
+            receive(snapshot, force: true)
+            if pages.contains(where: { $0.id == cut.id }) {
+                query = ""
+                filter = nil
+                selected = cut.id
+            }
+        } catch { problem = error.localizedDescription }
+    }
+
     func move(_ id: String, from sourceID: UUID, to targetID: UUID) async throws {
         guard !busy, activeID == sourceID, sourceID != targetID,
             let source = shelf as? Folder, let target = groups.first(where: { $0.id == targetID }),
@@ -210,6 +261,8 @@ import Foundation
         else {
             throw Issue.message("Choose a saved document and a different linked folder.")
         }
+        finishEntries.send()
+        finishRowEditing(id)
         busy = true
         defer { busy = false }
         while saving.contains(id) { try await Task.sleep(for: .milliseconds(50)) }
@@ -224,6 +277,8 @@ import Foundation
     }
 
     private func forget(_ id: String) {
+        if cutDocument?.group == activeID && cutDocument?.id == id { cancelCut() }
+        clearedRows.removeValue(forKey: id)
         history.discard(id)
         timers.removeValue(forKey: id)?.cancel()
         revisions.removeValue(forKey: id)
@@ -358,7 +413,9 @@ import Foundation
         pendingRefresh?.cancel()
         pendingRefresh = nil
         workspace = UUID()
+        reading = nil
         pendingFiles = []
+        clearedRows.removeAll()
         order = nil
         sync = FolderSync()
         checking = false
@@ -465,19 +522,19 @@ import Foundation
         }
     }
 
-    private var reading = false
+    private var reading: UUID?
     func poll(manual: Bool = false) async {
         guard let source = shelf else { return }
-        guard !busy, !reading, !writing else {
+        guard !busy, reading == nil, !writing else {
             scheduleRefresh()
             return
         }
-        refreshNames()
+        if manual { refreshNames() }
         let ticket = workspace
         let before = revisions
         let version = generation
-        reading = true
-        defer { reading = false }
+        reading = ticket
+        defer { if reading == ticket { reading = nil } }
         do {
             let snapshot = try await source.snapshot()
             guard ticket == workspace else { return }
@@ -486,7 +543,7 @@ import Foundation
                 return
             }
             receive(snapshot, force: manual)
-            if manual, let error = sync.detail { problem = error }
+            if manual, let error = sync.error { problem = error }
         } catch {
             guard ticket == workspace else { return }
             checking = false
@@ -498,8 +555,10 @@ import Foundation
     func refresh() async {
         let ticket = workspace
         await flushAll()
-        while reading {
-            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+        // A second pull-to-refresh never waits indefinitely for a provider read.
+        if reading != nil {
+            scheduleRefresh()
+            return
         }
         guard ticket == workspace else { return }
         await poll(manual: true)
@@ -551,10 +610,17 @@ import Foundation
     }
 
     private func replace(_ page: Page, recording: Bool, isolated: Bool = false) {
-        guard let i = pages.firstIndex(where: { $0.id == page.id }) else { return }
+        guard let i = pages.firstIndex(where: { $0.id == page.id }), pages[i] != page else { return }
         if recording {
             history.record(
                 from: pages[i], to: page, isolated: isolated, at: ProcessInfo.processInfo.systemUptime)
+        }
+        if cutDocument?.group == activeID && cutDocument?.id == page.id { cancelCut() }
+        if page.kind == .list {
+            let previous = Set(pages[i].rows.filter { !$0.text.singleLine.isEmpty }.map(\.id))
+            let blank = Set(page.rows.filter { $0.text.singleLine.isEmpty }.map(\.id))
+            let cleared = (clearedRows[page.id] ?? []).union(previous).intersection(blank)
+            clearedRows[page.id] = cleared.isEmpty ? nil : cleared
         }
         pages[i] = page
         if page.isEmpty, revisions[page.id] == nil, !saving.contains(page.id) {
@@ -577,7 +643,18 @@ import Foundation
         }
     }
 
+    /// Only remove entries emptied during this edit. Imported blank rows are preserved.
+    func finishRowEditing(_ id: String, row: UUID? = nil) {
+        guard let cleared = clearedRows[id], var page = pages.first(where: { $0.id == id }) else { return }
+        page.rows.removeAll {
+            cleared.contains($0.id) && (row == nil || $0.id == row) && $0.text.singleLine.isEmpty
+        }
+        update(page)
+    }
+
     func flushAll() async {
+        finishEntries.send()
+        for id in Array(clearedRows.keys) { finishRowEditing(id) }
         for id in Array(dirty) { await flush(id) }
         while writing {
             do { try await Task.sleep(for: .milliseconds(30)) } catch { return }

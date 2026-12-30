@@ -159,7 +159,11 @@ final class Folder: Shelf {
     private func coordinatedRead(_ file: URL) throws -> Record {
         var problem: NSError?
         var result: Result<Record, Error>?
-        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &problem) { f in
+        let coordinator = NSFileCoordinator()
+        let timeout = DispatchWorkItem { coordinator.cancel() }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8, execute: timeout)
+        defer { timeout.cancel() }
+        coordinator.coordinate(readingItemAt: file, options: [], error: &problem) { f in
             result = Result { try self.record(f) }
         }
         if let problem { throw problem }
@@ -201,12 +205,13 @@ final class Folder: Shelf {
                 if placeholder {
                     guard snapshot.sync.cloud || manager.isUbiquitousItem(at: file) else { continue }
                     snapshot.pending.insert(id)
+                    snapshot.sync.pendingNames.append(id)
                     try manager.startDownloadingUbiquitousItem(at: url.appendingPathComponent(id))
                     continue
                 }
                 guard info.isHidden != true else { continue }
                 let values = try file.resourceValues(forKeys: keys)
-                snapshot.sync.inspect(values)
+                snapshot.sync.inspect(values, name: id)
                 if let status = values.ubiquitousItemDownloadingStatus, status != .current {
                     snapshot.pending.insert(id)
                     if values.ubiquitousItemIsDownloading != true {
@@ -269,13 +274,21 @@ final class Folder: Shelf {
             writingItemAt: url.appendingPathComponent(id), options: [], error: &problem
         ) { file in
             result = Result {
+                let data = Data(content.utf8)
                 if let previous {
-                    guard try self.record(file).revision == previous else { throw conflict }
-                    try Data(content.utf8).write(to: file, options: .atomic)
+                    let current = try self.record(file)
+                    if current.content.utf8.elementsEqual(data) { return current }
+                    guard current.revision == previous else { throw conflict }
+                    try data.write(to: file, options: .atomic)
                 } else {
-                    try Data(content.utf8).write(to: file, options: .withoutOverwriting)
+                    try data.write(to: file, options: .withoutOverwriting)
                 }
-                return try self.record(file)
+                // The completed write establishes our own revision. Read cloud metadata on
+                // the next scan, outside coordination, so slow uploads cannot invalidate a save.
+                return Record(
+                    id: id, content: content,
+                    revision: Data(SHA256.hash(data: data)).base64EncodedString(),
+                    modified: Date().timeIntervalSince1970)
             }
         }
         if let problem { throw problem }

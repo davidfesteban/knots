@@ -23,7 +23,9 @@ Knots saves after a short pause. A dot beside Undo indicates a pending save. If 
 
 ### Voice notes
 
-Tap the microphone at the top of the document list, then **Record**. Grant microphone and speech access when prompted. Tap **Stop recording**, review or edit the transcript and choose **Save**. A blank transcript creates no note. Knots records only while listening and saves the text. If your device or current language lacks on-device recognition, dictation stays unavailable.
+Tap the microphone above the document list. Choose a language beside the globe. Knots remembers it on this device. The menu shows languages available for on-device recognition. If **Download language** appears, tap it once to prepare that language.
+
+Tap **Record**, grant access when prompted and speak. Tap **Stop recording**, review the text and choose **Save**. Knots saves only the transcript. A blank transcript creates no note. On Mac, check **System Settings → Sound → Input** if Knots cannot hear you.
 
 ## Writing
 
@@ -37,8 +39,9 @@ Use **Aa** to choose Heading, Subheading or Body. Select text and tap **B** for 
 
 Tap **+** to insert a block at the cursor.
 
-- **Table** supports 26 columns and 200 data rows. Try `=B1/12` or `=SUM(B1:B3)`. Arithmetic, parentheses, AVG, AVERAGE, MIN and MAX work too. Leave a cell to see the result. Select it to edit. Invalid expressions, circular references and division by zero show `#ERR`.
-- **Chart** uses the first column of a table in this note for labels. Choose a numeric column and a bar or line chart. Table edits update the chart.
+- **Table** supports 26 columns and 200 rows. Put labels in A and annual costs in B. Enter `=B1/12` in C1 and tap **+ Row** to carry the calculation into the next row. Tap a result to edit its formula. Invalid expressions, circular references and division by zero show `#ERR`.
+- **Formula** adds a total, average, minimum, maximum or count for numeric columns. Blank cells are skipped. New rows appear above the summary and extend its range. Choose **Remove summary** to remove that row. You can also type formulas like `=SUM(B1:B3)` directly.
+- **Chart** uses the first column of a table in this note for labels. Choose a numeric column and a bar or line chart. Table edits update the chart. The summary row stays out of the chart.
 - **Code** highlights Swift, Python, JavaScript, JSON, SQL and Bash without executing anything.
 
 A new blank note, list or board stays out of the document list until you add content. Leaving a blank draft creates no file. An intentional title, text, item, card or custom board layout counts as content. Existing files are never removed just because they look empty.
@@ -66,13 +69,15 @@ Your first reorder creates one file named `Knots Order.json` beside the Markdown
 
 ### Switch devices with iCloud Drive
 
-Wait for **Uploaded to iCloud** above the documents on the source device. This confirms the visible group’s files were reported as uploaded. Your other device may still need time to download them. Open the same group there. Knots checks when it returns to the foreground and fetches pending files while the rest stay available. Pull down to refresh on iPhone or tap the refresh arrow. Tap a warning for details.
+After **Saved locally**, iCloud may still be uploading. Tap the status above the documents to see pending filenames or errors. Before switching devices, wait for **Uploaded to iCloud**. This confirms the visible group’s files were reported as uploaded. Your other device may still need time to download them. Open the same group there. Knots checks when it returns to the foreground and fetches pending files while the rest stay available. Pull down to refresh on iPhone or tap the refresh arrow.
 
 If another device edited the same document, use **Save draft as a copy** and compare the two files. Uploads and downloads depend on Apple’s iCloud Drive service. Check the folder in Files or Finder if the status stays pending.
 
 ### Move between groups
 
-Drag the icon beside a note, list or board onto another group. On Mac, you can drag the entire row. You can also use **Move to Group** in the document menu or the editor’s **…** menu. Knots saves pending edits and moves the original file. If the destination already has that filename, both files stay in place. Moving out of a synced folder can also remove the original on other devices.
+Open the **…** menu of a note, list or board and choose **Cut to move**. Switch groups and choose **Paste here** above the documents. The file stays in its original folder until the move succeeds. Tap **×** to cancel. If someone edited the file in the meantime, review the latest version and cut it again.
+
+You can also drag the icon beside a note, list or board onto another group. On Mac, you can drag the entire row. Or use **Move to Group** in the document menu or the editor’s **…** menu. Knots saves pending edits and moves the original file. If the destination already has that filename, both files stay in place. Moving out of a synced folder can also remove the original on other devices.
 
 ### Import and export
 
@@ -128,7 +133,7 @@ Knots asks for confirmation before replacing the document. For a full preview, a
 
 ## Writing assistant
 
-In **Settings → Writing assistant**, choose **Qwen · offline** and download the [4-bit model](https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit) once on each device. Allow 877 MB. Knots verifies the download and stores it outside your notes. It requires compatible Apple silicon and at least 6 GB of memory. Use **Remove model** to reclaim the space. The download contacts Hugging Face. Editing runs locally through MLX and requires no account.
+In **Settings → Writing assistant**, choose **Qwen · offline** and download the [4-bit model](https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit) once on each device. Allow 877 MB. The progress bar shows the percentage and size received. Close Settings to keep writing while it downloads. Tap **×** to cancel. Knots verifies the download and stores it outside your notes. It requires compatible Apple silicon and at least 6 GB of memory. Use **Remove model** to reclaim the space. The download contacts Hugging Face. Editing runs locally through MLX and requires no account.
 
 Choose **Edit with AI** in the document menu. Start with a short note and a specific request, such as “Fix the spelling and keep my headings.” Review the entire proposed edit before applying. Qwen can make mistakes and is limited to short documents. If generation hits its limit, Knots discards the incomplete result.
 

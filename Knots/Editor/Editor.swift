@@ -28,6 +28,7 @@ struct Editor: View {
     enum Field: Hashable {
         case title, body, item
         case card(UUID)
+        case row(UUID)
     }
 
     var body: some View {
@@ -70,6 +71,7 @@ struct Editor: View {
                     } label: {
                         Label("Edit with AI", systemImage: "sparkles")
                     }
+                    CutDocumentButton(page: page)
                     MoveMenu(page: page, prepare: commitEntry)
                     ShareLink(item: page.source) {
                         Label("Share Markdown", systemImage: "square.and.arrow.up")
@@ -183,10 +185,12 @@ struct Editor: View {
         .sheet(item: $editing) { row in
             CardEdit(row: row, page: $page)
         }
+        .onReceive(library.finishEntries) { commitEntry() }
         .onChange(of: phase) { _, state in
             if state != .active { commitEntry() }
         }
         .onChange(of: focus) { old, next in
+            if case .row(let id) = old { library.finishRowEditing(page.id, row: id) }
             if old == .item && !draft.singleLine.isEmpty {
                 appendItem()
                 focus = next
@@ -200,7 +204,10 @@ struct Editor: View {
         .onDisappear {
             commitEntry()
             let id = page.id
+            let ticket = library.workspace
+            library.finishRowEditing(id)
             Task {
+                guard ticket == library.workspace else { return }
                 await library.flush(id)
                 library.closeDraft(id)
             }
@@ -269,11 +276,13 @@ struct Editor: View {
             ).padding(.bottom, 18)
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach($page.rows) { $row in
+                    ForEach(page.rows) { row in
                         if !hideDone || !row.checked {
                             HStack(spacing: 14) {
                                 Button {
-                                    row.checked.toggle()
+                                    if let index = page.rows.firstIndex(where: { $0.id == row.id }) {
+                                        page.rows[index].checked.toggle()
+                                    }
                                 } label: {
                                     Image(
                                         systemName: palette.retro
@@ -284,8 +293,20 @@ struct Editor: View {
                                     )
                                     .foregroundStyle(row.checked ? palette.accent : palette.muted)
                                 }.accessibilityLabel(row.checked ? "Reopen" : "Complete")
-                                TextField("Item", text: $row.text).strikethrough(row.checked)
-                                    .foregroundStyle(row.checked ? palette.muted : palette.ink)
+                                TextField(
+                                    "Item",
+                                    text: Binding(
+                                        get: { page.rows.first { $0.id == row.id }?.text ?? row.text },
+                                        set: { value in
+                                            guard let index = page.rows.firstIndex(where: { $0.id == row.id })
+                                            else { return }
+                                            page.rows[index].text = value
+                                        })
+                                )
+                                .focused($focus, equals: .row(row.id))
+                                .onSubmit { focus = nil }
+                                .strikethrough(row.checked)
+                                .foregroundStyle(row.checked ? palette.muted : palette.ink)
                                 Button {
                                     let id = row.id
                                     page.rows.removeAll { $0.id == id }
@@ -448,8 +469,9 @@ struct CardEdit: View {
                 Button("Delete", role: .destructive) { commit(remove: true) }
                 Spacer()
                 Button("Cancel") { dismiss() }
-                Button("Save") { commit(remove: false) }.buttonStyle(.borderedProminent).disabled(
-                    row.text.singleLine.isEmpty)
+                Button(row.text.singleLine.isEmpty ? "Remove empty card" : "Save") {
+                    commit(remove: row.text.singleLine.isEmpty)
+                }.buttonStyle(.borderedProminent)
             }
         }.padding(24).frame(minWidth: 300).presentationDetents([.medium])
     }

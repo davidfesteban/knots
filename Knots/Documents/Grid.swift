@@ -4,6 +4,81 @@ struct Grid: Equatable {
     var titles = ["Item", "Amount"]
     var rows = Array(repeating: ["", ""], count: 3)
     static func letter(_ index: Int) -> String { String(UnicodeScalar(65 + index)!) }
+    enum Summary: String, CaseIterable {
+        case sum = "Total"
+        case average = "Average"
+        case min = "Minimum"
+        case max = "Maximum"
+        case count = "Count"
+        func formula(column: Int, through end: Int) -> String {
+            let letter = Grid.letter(column)
+            let function = self == .sum ? "SUM" : String(describing: self).uppercased()
+            return "=\(function)(\(letter)1:\(letter)\(end))"
+        }
+    }
+
+    /// Keep summary rows portable. Only extend a footer whose cells still match the generated formulas.
+    var summary: Summary? {
+        guard rows.count > 1, let last = rows.last, let label = last.first,
+            let kind = Summary(rawValue: label)
+        else { return nil }
+        var found = false
+        for column in last.indices.dropFirst() where !last[column].isEmpty {
+            guard last[column] == kind.formula(column: column, through: rows.count - 1) else { return nil }
+            found = true
+        }
+        return found ? kind : nil
+    }
+
+    var dataCount: Int { rows.count - (summary == nil ? 0 : 1) }
+
+    mutating func setSummary(_ kind: Summary?) {
+        guard summary != nil || rows.count < 200 else { return }
+        let count = dataCount
+        guard count > 0 else { return }
+        guard let kind else {
+            if summary != nil { rows.removeLast() }
+            return
+        }
+        let values = self.values()
+        var footer = [kind.rawValue]
+        for c in titles.indices.dropFirst() {
+            let numbers = values.prefix(count).allSatisfy { row in
+                let value = row[c].trimmingCharacters(in: .whitespaces)
+                return value.isEmpty || Double(value)?.isFinite == true
+            }
+            footer.append(numbers ? kind.formula(column: c, through: count) : "")
+        }
+        guard footer.dropFirst().contains(where: { !$0.isEmpty }) else { return }
+        if summary != nil { rows.removeLast() }
+        rows.append(footer)
+    }
+
+    mutating func addRow() {
+        guard rows.count < 200 else { return }
+        let end = dataCount
+        let footer = summary
+        guard end > 0 else {
+            rows.append(Array(repeating: "", count: titles.count))
+            return
+        }
+        let prior = rows[end - 1]
+        var next = Array(repeating: "", count: titles.count)
+        // Carry simple row calculations forward, leaving ranges and unrelated references alone.
+        for c in prior.indices where prior[c].hasPrefix("=") && !prior[c].contains(":") {
+            let value = prior[c].replacingOccurrences(
+                of: "(?i)(?<![a-z])([a-z])\(end)(?![0-9])",
+                with: "$1\(end+1)", options: .regularExpression)
+            if value != prior[c] { next[c] = value }
+        }
+        rows.insert(next, at: end)
+        if let footer {
+            for c in titles.indices.dropFirst() where !rows[end + 1][c].isEmpty {
+                rows[end + 1][c] = footer.formula(column: c, through: end + 1)
+            }
+        }
+    }
+
     func values() -> [[String]] {
         let engine = Evaluator(rows)
         return rows.enumerated().map { r, row in
@@ -126,7 +201,7 @@ struct Grid: Equatable {
                         let (r, c) = try reference()
                         return try grid.cell(r, c)
                     }
-                    guard ["SUM", "AVG", "AVERAGE", "MIN", "MAX"].contains(word) else {
+                    guard ["SUM", "AVG", "AVERAGE", "MIN", "MAX", "COUNT"].contains(word) else {
                         throw Problem.invalid
                     }
                     input.removeFirst(word.count)
@@ -136,8 +211,16 @@ struct Grid: Equatable {
                     let (end, last) = try reference()
                     guard take(")"), r <= end, c <= last else { throw Problem.invalid }
                     var numbers = [Double]()
-                    for i in r...end { for j in c...last { numbers.append(try grid.cell(i, j)) } }
+                    for i in r...end {
+                        for j in c...last {
+                            guard grid.rows[i].indices.contains(j) else { throw Problem.invalid }
+                            if grid.rows[i][j].trimmingCharacters(in: .whitespaces).isEmpty { continue }
+                            numbers.append(try grid.cell(i, j))
+                        }
+                    }
+                    guard !numbers.isEmpty || word == "SUM" || word == "COUNT" else { throw Problem.invalid }
                     switch word {
+                    case "COUNT": return Double(numbers.count)
                     case "MIN": return numbers.min()!
                     case "MAX": return numbers.max()!
                     case "SUM": return numbers.reduce(0, +)
