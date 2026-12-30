@@ -6,6 +6,29 @@
         static var enabled: Bool { args.contains("--preview") }
 
         #if os(macOS)
+            static func testModel() async -> Never {
+                let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+                let files = ModelFiles(root: root)
+                var status: Int32 = 1
+                do {
+                    try await files.download { _ in }
+                    let model = LocalModel(files: files)
+                    let result = try await model.edit(
+                        "Replace Monday with Friday. Return the revised Markdown only. Keep the title.",
+                        document: "# Trip\n\nLeave Monday.")
+                    guard result.contains("Friday"), result.contains("# Trip"), !result.contains("Monday")
+                    else {
+                        throw Issue.message("Unexpected output for the demo note: " + result)
+                    }
+                    model.remove()
+                    guard !files.installed else { throw Issue.message("Model removal failed.") }
+                    print("Verified download, on-device Qwen edit and removal passed")
+                    status = 0
+                } catch { print(error.localizedDescription) }
+                try? FileManager.default.removeItem(at: root)
+                exit(status)
+            }
+
             static func prepareFixture() -> Bool {
                 // The SDK test re-signs a disposable bundle. A security-scoped bookmark
                 // must be issued by the same app that subsequently resolves it.

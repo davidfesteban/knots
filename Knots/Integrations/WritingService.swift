@@ -4,8 +4,10 @@ import Foundation
     import FoundationModels
 #endif
 
-struct WritingService {
+@MainActor struct WritingService {
+    let local = LocalModel()
     enum Provider: String, CaseIterable {
+        case embedded = "Qwen · offline"
         case device = "Apple Intelligence"
         #if os(macOS)
             case sushi = "Sushi · local"
@@ -33,6 +35,7 @@ struct WritingService {
             "Return the entire revised Markdown document only. Preserve its title format, all block comments, IDs and data unless explicitly asked to change them. No wrapping fence. Request: "
             + prompt
         switch provider {
+        case .embedded: return try await local.edit(instruction, document: document)
         case .device: return try await AppleWriting.generate(instruction, document: document)
         #if os(macOS)
             case .sushi: return try await sushi.ask(prompt: instruction, source: document, model: model)

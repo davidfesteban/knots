@@ -28,6 +28,12 @@ struct Mark: View {
     @MainActor static func main() {
         #if os(macOS)
             #if DEBUG
+                if CommandLine.arguments.dropFirst().first == "--test-model",
+                    Bundle.main.bundleIdentifier?.hasPrefix("local.knots.test.") == true
+                {
+                    Task { await PreviewData.testModel() }
+                    dispatchMain()
+                }
                 if PreviewData.prepareFixture() { return }
             #endif
             if CommandLine.arguments.dropFirst().first == "--mcp" {

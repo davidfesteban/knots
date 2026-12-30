@@ -2,14 +2,13 @@ import AppIntents
 import SwiftUI
 
 struct Preferences: View {
+    let local: LocalModel
     @EnvironmentObject var library: Library
     @Environment(\.dismiss) var dismiss
     @AppStorage("theme") var theme = Theme.black
     @State private var manage: NotebookGroup?
     @State private var error = ""
-    #if os(macOS)
-        @AppStorage("aiProvider") private var provider = WritingService.Provider.fallback
-    #endif
+    @AppStorage("aiProvider") private var provider = WritingService.Provider.fallback
 
     var body: some View {
         VStack {
@@ -79,11 +78,12 @@ struct Preferences: View {
                 }
                 #if os(macOS)
                     MCPSettings()
-                    Section("Writing assistant") {
-                        ProviderPicker(title: "Local model", selection: $provider)
-                        Text("Use Edit with AI in a document’s menu to preview a change before applying it.")
-                    }
                 #endif
+                Section("Writing assistant") {
+                    ProviderPicker(title: "Local model", selection: $provider)
+                    if provider == .embedded { ModelControls(local: local) }
+                    Text("Use Edit with AI in a document’s menu to preview a change before applying it.")
+                }
             }.formStyle(.grouped).autocorrectionDisabled()
                 #if os(iOS)
                     .textInputAutocapitalization(.never)

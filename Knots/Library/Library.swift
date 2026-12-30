@@ -11,6 +11,17 @@ import Foundation
     @Published var filter: Kind?
     @Published var query = ""
     @Published var editorOpen = false
+    @Published private(set) var sync = FolderSync()
+    @Published private(set) var checking = false
+    @Published private(set) var order: DocumentOrder?
+    private var pendingFiles = Set<String>()
+    private var generation = 0
+
+    var status: String {
+        if !dirty.isEmpty { return writing || !timers.isEmpty ? "Saving…" : "Unsaved edits" }
+        return checking ? "Checking folder…" : sync.label
+    }
+
     private var revisions: [String: String] = [:]
     private var saving = Set<String>()
     var writing: Bool { !saving.isEmpty }
@@ -209,6 +220,7 @@ import Foundation
         let destination = try target.folder()
         try await source.moveDocument(id: id, previous: revision, to: destination)
         forget(id)
+        savedLocally()
     }
 
     private func forget(_ id: String) {
@@ -219,6 +231,57 @@ import Foundation
         if selected == id {
             selected = pages.first?.id
             editorOpen = false
+        }
+    }
+
+    // MARK: - Ordering within one group
+
+    func reorder(_ id: String, onto target: String, in ticket: UUID) async {
+        let ids = visible.map(\.id)
+        guard id != target, let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target) else {
+            return
+        }
+        var sorted = ids
+        sorted.insert(sorted.remove(at: from), at: to)
+        // Keep filtered-out documents in their original slots.
+        let visibleIDs = Set(ids)
+        var iterator = sorted.makeIterator()
+        let result = pages.compactMap { page in
+            visibleIDs.contains(page.id) ? iterator.next() : (revisions[page.id] == nil ? nil : page.id)
+        }
+        await persistOrder(result, in: ticket)
+    }
+
+    func recentFirst(in ticket: UUID) async {
+        await persistOrder([], in: ticket)
+        guard ticket == workspace else { return }
+        await refresh()
+    }
+
+    private func persistOrder(_ ids: [String], in ticket: UUID) async {
+        guard ticket == workspace, let folder = shelf as? Folder, !busy else { return }
+        guard pendingFiles.isEmpty else {
+            problem = sync.error ?? "Wait for iCloud to finish downloading before sorting."
+            return
+        }
+        busy = true
+        defer { busy = false }
+        await flushAll()
+        guard dirty.isEmpty, ticket == workspace, ids.isEmpty || Set(ids) == Set(revisions.keys) else {
+            return
+        }
+        let next = DocumentOrder(ids)
+        do {
+            try await folder.saveOrder(next, replacing: order)
+            order = next
+            if !ids.isEmpty {
+                let map = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0) })
+                pages = pages.filter { revisions[$0.id] == nil } + ids.compactMap { map[$0] }
+            }
+            savedLocally()
+        } catch {
+            problem = error.localizedDescription
+            scheduleRefresh()
         }
     }
 
@@ -252,6 +315,7 @@ import Foundation
                 self?.removed = nil
             }
             forget(id)
+            savedLocally()
         } catch { problem = error.localizedDescription }
     }
 
@@ -284,6 +348,7 @@ import Foundation
         query = ""
         filter = nil
         selected = saved.id
+        savedLocally()
     }
 
     // MARK: - Loading and external changes
@@ -293,6 +358,10 @@ import Foundation
         pendingRefresh?.cancel()
         pendingRefresh = nil
         workspace = UUID()
+        pendingFiles = []
+        order = nil
+        sync = FolderSync()
+        checking = false
         history = EditHistory()
         undoTimer?.cancel()
         for timer in timers.values { timer.cancel() }
@@ -315,13 +384,15 @@ import Foundation
         }
         busy = true
         defer { busy = false }
-        var records = try await source.read()
+        var snapshot = try await source.snapshot()
         if examples {
+            _ = try snapshot.completeRecords()
             let trash = try await source.trashContents()
             for (index, page) in Page.examples().enumerated() {
                 let id = "Knots Example " + String(index + 1) + page.kind.suffix
-                if !(records + trash).contains(where: { $0.id == id }) {
-                    records.append(try await source.save(id: id, content: page.source, previous: nil))
+                if !(snapshot.records + trash).contains(where: { $0.id == id }) {
+                    snapshot.records.append(
+                        try await source.save(id: id, content: page.source, previous: nil))
                 }
             }
         }
@@ -329,9 +400,10 @@ import Foundation
         resetWorkspace()
         shelf = source
         activeID = groupID
-        apply(records)
+        receive(snapshot, force: true)
         if let folder = source as? Folder {
             watch = FolderWatch(folder.url) { [weak self] in self?.scheduleRefresh() }
+            if examples { savedLocally() }
         }
     }
 
@@ -346,10 +418,30 @@ import Foundation
         }
     }
 
+    private func savedLocally() {
+        generation += 1
+        checking = true
+        scheduleRefresh()
+    }
+
+    private func receive(_ snapshot: FolderSnapshot, force: Bool = false) {
+        sync = snapshot.sync
+        checking = false
+        pendingFiles = snapshot.pending
+        let changedOrder = !pendingFiles.contains(DocumentOrder.filename) && order != snapshot.order
+        if changedOrder { order = snapshot.order }
+        let docs = snapshot.records
+        if force || changedOrder || docs.count != revisions.count
+            || docs.contains(where: { revisions[$0.id] != $0.revision })
+        {
+            apply(docs)
+        }
+    }
+
     private func apply(_ records: [Record]) {
         let old = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, $0) })
         // A draft keeps its original revision so a concurrent external edit still conflicts on save.
-        let protected = dirty.union(saving)
+        let protected = dirty.union(saving).union(pendingFiles)
         var incoming = Dictionary(uniqueKeysWithValues: records.map { ($0.id, $0.revision) })
         let local = pages.filter {
             incoming[$0.id] == nil && (protected.contains($0.id) || revisions[$0.id] == nil)
@@ -374,7 +466,7 @@ import Foundation
     }
 
     private var reading = false
-    func poll() async {
+    func poll(manual: Bool = false) async {
         guard let source = shelf else { return }
         guard !busy, !reading, !writing else {
             scheduleRefresh()
@@ -383,32 +475,34 @@ import Foundation
         refreshNames()
         let ticket = workspace
         let before = revisions
+        let version = generation
         reading = true
         defer { reading = false }
-        guard let docs = try? await source.read(), ticket == workspace else { return }
-        guard !busy, !writing, before == revisions else {
-            scheduleRefresh()
-            return
-        }
-        if docs.count != revisions.count || docs.contains(where: { revisions[$0.id] != $0.revision }) {
-            apply(docs)
+        do {
+            let snapshot = try await source.snapshot()
+            guard ticket == workspace else { return }
+            guard !busy, !writing, before == revisions, version == generation else {
+                scheduleRefresh()
+                return
+            }
+            receive(snapshot, force: manual)
+            if manual, let error = sync.detail { problem = error }
+        } catch {
+            guard ticket == workspace else { return }
+            checking = false
+            sync.error = error.localizedDescription
+            if manual { problem = error.localizedDescription }
         }
     }
 
     func refresh() async {
-        refreshNames()
-        guard let shelf, !busy else { return }
-        busy = true
-        defer { busy = false }
-        let before = revisions
-        do {
-            let records = try await shelf.read()
-            if !writing, before == revisions {
-                apply(records)
-            } else {
-                scheduleRefresh()
-            }
-        } catch { problem = error.localizedDescription }
+        let ticket = workspace
+        await flushAll()
+        while reading {
+            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+        }
+        guard ticket == workspace else { return }
+        await poll(manual: true)
     }
 
     // MARK: - Editing and autosave
@@ -424,6 +518,17 @@ import Foundation
         guard !busy else { return }
         if let selected { closeDraft(selected) }
         insert(Page(kind))
+    }
+
+    func saveTranscript(_ text: String, title: String) {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, !body.isEmpty else { return }
+        if let selected { closeDraft(selected) }
+        var page = Page(
+            .note, title: title.singleLine.isEmpty ? String(body.singleLine.prefix(52)) : title.singleLine)
+        page.text = body
+        insert(page)
+        scheduleSave(page.id)
     }
 
     func copyAsBoard() {
@@ -474,10 +579,14 @@ import Foundation
 
     func flushAll() async {
         for id in Array(dirty) { await flush(id) }
+        while writing {
+            do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
+        }
     }
 
     func flush(_ id: String) async {
         guard let shelf, dirty.contains(id), !saving.contains(id) else { return }
+        timers.removeValue(forKey: id)?.cancel()
         saving.insert(id)
         defer { saving.remove(id) }
         do {
@@ -485,6 +594,7 @@ import Foundation
                 let snapshot = page.source
                 let saved = try await shelf.save(id: id, content: snapshot, previous: revisions[id])
                 revisions[id] = saved.revision
+                savedLocally()
                 if let latest = pages.first(where: { $0.id == id }),
                     latest.source.utf8.elementsEqual(snapshot.utf8)
                 {

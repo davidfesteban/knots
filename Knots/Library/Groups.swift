@@ -133,6 +133,30 @@ struct GroupBar: View {
                 Text(library.active?.name ?? "").lineLimit(1)
                 Text("·  " + String(library.visible.count)).foregroundStyle(theme.palette.muted)
                 Spacer()
+                Menu {
+                    Button {
+                        Task { await library.refresh() }
+                    } label: {
+                        Label(library.status, systemImage: "arrow.clockwise")
+                    }
+                    if let message = library.sync.detail {
+                        Button("Show sync issue") { library.problem = message }
+                    }
+                    if let order = library.order, !order.ids.isEmpty {
+                        Button("Sort by recent changes") {
+                            let ticket = library.workspace
+                            Task { await library.recentFirst(in: ticket) }
+                        }
+                    }
+                } label: {
+                    Image(
+                        systemName: library.sync.error != nil
+                            ? "exclamationmark.triangle"
+                            : (library.sync.cloud ? "icloud" : "arrow.up.arrow.down")
+                    )
+                    .frame(width: 28, height: 32)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Folder options, " + library.status).help(library.status)
                 Button {
                     showTrash = true
                 } label: {
@@ -149,6 +173,15 @@ struct DocumentList: View {
     @AppStorage("theme") var theme = Theme.black
     var palette: Palette { theme.palette }
 
+    @State private var hovered: String?
+
+    private func move(_ page: Page, by distance: Int) {
+        let ids = library.visible.map(\.id)
+        guard let i = ids.firstIndex(of: page.id), ids.indices.contains(i + distance) else { return }
+        let ticket = library.workspace
+        Task { await library.reorder(page.id, onto: ids[i + distance], in: ticket) }
+    }
+
     @ViewBuilder func row(_ page: Page) -> some View {
         let highlighted = palette.retro && library.selected == page.id
         let color = highlighted ? palette.onAccent : palette.hue(page.kind)
@@ -160,7 +193,13 @@ struct DocumentList: View {
                 Image(systemName: page.kind.icon).font(.system(size: 17, weight: .medium))
                     .frame(width: 36, height: 38).foregroundStyle(color)
                     .background(
-                        color.opacity(0.11), in: RoundedRectangle(cornerRadius: palette.retro ? 0 : 10))
+                        color.opacity(0.11), in: RoundedRectangle(cornerRadius: palette.retro ? 0 : 10)
+                    )
+                    #if os(iOS)
+                        .draggable(DocumentDrag(workspace: library.workspace, id: page.id)) {
+                            Label(page.label, systemImage: page.kind.icon).lineLimit(1).padding(10)
+                        }
+                    #endif
                 VStack(alignment: .leading, spacing: 6) {
                     Text(page.label).font(.body.weight(.semibold)).foregroundStyle(
                         highlighted ? palette.onAccent : palette.ink)
@@ -173,14 +212,45 @@ struct DocumentList: View {
                 }
             }.padding(12).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .draggable(DocumentDrag(workspace: library.workspace, id: page.id)) {
-                Label(page.label, systemImage: page.kind.icon).lineLimit(1).padding(10)
-            }
-            .contextMenu {
-                MoveMenu(page: page)
-                trashButton(page)
-            }
+            #if os(macOS)
+                .draggable(DocumentDrag(workspace: library.workspace, id: page.id)) {
+                    Label(page.label, systemImage: page.kind.icon).lineLimit(1).padding(10)
+                }
+                .overlay {
+                    if hovered == page.id {
+                        RoundedRectangle(cornerRadius: 12).stroke(palette.accent, lineWidth: 2)
+                    }
+                }
+                .dropDestination(for: DocumentDrag.self) { items, _ in
+                    guard let item = items.first, items.count == 1, item.workspace == library.workspace,
+                        item.id != page.id, !library.busy
+                    else { return false }
+                    Task { await library.reorder(item.id, onto: page.id, in: item.workspace) }
+                    return true
+                } isTargeted: { hovering in
+                    if hovering { hovered = page.id } else if hovered == page.id { hovered = nil }
+                }
+                .contextMenu { actions(page) }
+            #endif
+            .accessibilityAction(named: "Move up") { move(page, by: -1) }
+            .accessibilityAction(named: "Move down") { move(page, by: 1) }
             .accessibilityAction(named: "Move to Trash") { Task { await library.discard(page) } }
+    }
+    @ViewBuilder private func actions(_ page: Page) -> some View {
+        Button {
+            move(page, by: -1)
+        } label: {
+            Label("Move up", systemImage: "arrow.up")
+        }
+        .disabled(library.visible.first?.id == page.id)
+        Button {
+            move(page, by: 1)
+        } label: {
+            Label("Move down", systemImage: "arrow.down")
+        }
+        .disabled(library.visible.last?.id == page.id)
+        MoveMenu(page: page)
+        trashButton(page)
     }
     func trashButton(_ page: Page) -> some View {
         Button(role: .destructive) {
@@ -194,16 +264,33 @@ struct DocumentList: View {
             #if os(iOS)
                 List {
                     ForEach(library.visible) { page in
-                        row(page)
-                            .panel(
-                                palette,
-                                fill: palette.retro && library.selected == page.id
-                                    ? palette.accent : palette.card, radius: 14, inset: true
-                            )
+                        HStack(spacing: 0) {
+                            row(page)
+                            Menu {
+                                actions(page)
+                            } label: {
+                                Image(systemName: "ellipsis").foregroundStyle(palette.muted)
+                                    .frame(width: 38, height: 44).contentShape(Rectangle())
+                            }.accessibilityLabel("Options for " + page.label)
+                        }
+                        .panel(
+                            palette,
+                            fill: palette.retro && library.selected == page.id
+                                ? palette.accent : palette.card, radius: 14, inset: true
+                        )
 
-                            .listRowBackground(Color.clear).listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                            .swipeActions { trashButton(page) }
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .swipeActions { trashButton(page) }
+                    }.onMove { offsets, destination in
+                        let ids = library.visible.map(\.id)
+                        guard let from = offsets.first, offsets.count == 1, ids.indices.contains(from) else {
+                            return
+                        }
+                        let to = destination > from ? destination - 1 : destination
+                        guard ids.indices.contains(to) else { return }
+                        let ticket = library.workspace
+                        Task { await library.reorder(ids[from], onto: ids[to], in: ticket) }
                     }
                 }.listStyle(.plain).scrollContentBackground(.hidden)
                     .refreshable { await library.refresh() }
@@ -223,7 +310,7 @@ struct DocumentList: View {
                 }
             #endif
         }.overlay(alignment: .top) {
-            if library.visible.isEmpty {
+            if library.visible.isEmpty && library.sync.downloading == 0 {
                 Text(library.pages.isEmpty ? "Create your first note, list or board below." : "No matches")
                     .foregroundStyle(palette.muted).padding(.top, 30)
             }

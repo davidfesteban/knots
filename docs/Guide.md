@@ -21,6 +21,10 @@ Knots saves after a short pause. A dot beside Undo indicates a pending save. If 
 
 **Undo** reverses changes to the current document, including formatting and applied AI edits. Short bursts of typing count as one edit. Knots keeps the most recent 40 edits across the current group in memory until you switch groups or quit.
 
+### Voice notes
+
+Tap the microphone at the top of the document list, then **Record**. Grant microphone and speech access when prompted. Tap **Stop recording**, review or edit the transcript and choose **Save**. A blank transcript creates no note. Knots records only while listening and saves the text. If your device or current language lacks on-device recognition, dictation stays unavailable.
+
 ## Writing
 
 Use **Aa** to choose Heading, Subheading or Body. Select text and tap **B** for bold. The editor displays the formatting and keeps the Markdown in the file.
@@ -54,9 +58,21 @@ Bookmarks, themes and the **Hide done** choice for each document are specific to
 
 </details>
 
+### Sort documents
+
+On iPhone or iPad, hold a document title and drag it to its new position. On Mac, drag the row onto another row. Use **Move up** or **Move down** in the document’s row menu for single steps. A search or kind filter keeps hidden rows in their original positions.
+
+Your first reorder creates one file named `Knots Order.json` beside the Markdown. Keep it with the folder to share the order across devices. New files appear at the top. To reset, open the folder status menu beside Trash and choose **Sort by recent changes**.
+
+### Switch devices with iCloud Drive
+
+Wait for **Uploaded to iCloud** above the documents on the source device. This confirms the visible group’s files were reported as uploaded. Your other device may still need time to download them. Open the same group there. Knots checks when it returns to the foreground and fetches pending files while the rest stay available. Pull down to refresh on iPhone or tap the refresh arrow. Tap a warning for details.
+
+If another device edited the same document, use **Save draft as a copy** and compare the two files. Uploads and downloads depend on Apple’s iCloud Drive service. Check the folder in Files or Finder if the status stays pending.
+
 ### Move between groups
 
-Drag a note, list or board from the document list onto another group. You can also use **Move to Group** in the document menu or the editor’s **…** menu. Knots saves pending edits and moves the original file. If the destination already has that filename, both files stay in place. Moving out of a synced folder can also remove the original on other devices.
+Drag the icon beside a note, list or board onto another group. On Mac, you can drag the entire row. You can also use **Move to Group** in the document menu or the editor’s **…** menu. Knots saves pending edits and moves the original file. If the destination already has that filename, both files stay in place. Moving out of a synced folder can also remove the original on other devices.
 
 ### Import and export
 
@@ -112,7 +128,11 @@ Knots asks for confirmation before replacing the document. For a full preview, a
 
 ## Writing assistant
 
-Choose **Edit with AI** in the document menu. Apple Intelligence requires a compatible device with the feature enabled on macOS, iOS or iPadOS 26 or later. Mac users can also run Sushi at `http://127.0.0.1:12345/v1`. The chosen model receives the entire open document and your request. Review the proposed Markdown and apply or discard it.
+In **Settings → Writing assistant**, choose **Qwen · offline** and download the [4-bit model](https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit) once on each device. Allow 877 MB. Knots verifies the download and stores it outside your notes. It requires compatible Apple silicon and at least 6 GB of memory. Use **Remove model** to reclaim the space. The download contacts Hugging Face. Editing runs locally through MLX and requires no account.
+
+Choose **Edit with AI** in the document menu. Start with a short note and a specific request, such as “Fix the spelling and keep my headings.” Review the entire proposed edit before applying. Qwen can make mistakes and is limited to short documents. If generation hits its limit, Knots discards the incomplete result.
+
+Apple Intelligence requires a compatible device with the feature enabled on macOS, iOS or iPadOS 26 or later. Mac users can also run Sushi at `http://127.0.0.1:12345/v1`. The chosen model receives the entire open document and your request. Review the proposed Markdown and apply or discard it.
 
 ## Local MCP on Mac
 

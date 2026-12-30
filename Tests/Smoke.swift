@@ -13,6 +13,7 @@ import Foundation
         try await testProseAndUndo(dir)
         try await testGroups(dir)
         try await testExternalImport(dir)
+        try await testOrderAndSync(dir)
         try await testMoveAndDrafts(dir)
         let folder = Folder(dir)
         let restored = try Folder.restore(folder.bookmark())

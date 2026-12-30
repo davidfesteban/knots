@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 
 protocol Shelf {
+    func snapshot() async throws -> FolderSnapshot
     func read() async throws -> [Record]
     func trashContents() async throws -> [Record]
     func setTrash(id: String, previous: String, trash: Bool) async throws -> Record
@@ -59,12 +60,17 @@ final class Folder: Shelf {
     private func record(_ file: URL) throws -> Record {
         let values = try file.resourceValues(forKeys: [
             .contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey,
-            .ubiquitousItemDownloadingStatusKey,
+            .ubiquitousItemDownloadingStatusKey, .ubiquitousItemHasUnresolvedConflictsKey,
         ])
         guard values.isRegularFile == true, values.isSymbolicLink != true else {
             throw Issue.message("Only regular Markdown files can be opened.")
         }
-        if values.ubiquitousItemDownloadingStatus == .notDownloaded {
+        if values.ubiquitousItemHasUnresolvedConflicts == true {
+            throw Issue.message(
+                "Resolve the iCloud conflict for \(file.lastPathComponent) in Files or Finder before editing."
+            )
+        }
+        if let status = values.ubiquitousItemDownloadingStatus, status != .current {
             try FileManager.default.startDownloadingUbiquitousItem(at: file)
             throw Issue.message("Downloading from iCloud. Refresh in a moment.")
         }
@@ -162,14 +168,95 @@ final class Folder: Shelf {
     }
 
     func read() async throws -> [Record] {
-        let files = try FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey],
-            options: .skipsHiddenFiles)
-        return try files.filter { $0.pathExtension.lowercased() == "md" }.compactMap { file in
-            let flags = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
-            guard flags.isSymbolicLink != true, flags.isRegularFile == true else { return nil }
-            return try coordinatedRead(file)
-        }.sorted { $0.modified > $1.modified }
+        try await scan(includeOrder: false).completeRecords()
+    }
+
+    func snapshot() async throws -> FolderSnapshot {
+        try await scan(includeOrder: true)
+    }
+
+    private func scan(includeOrder: Bool) async throws -> FolderSnapshot {
+        let manager = FileManager.default
+        var snapshot = FolderSnapshot()
+        snapshot.sync.cloud = manager.isUbiquitousItem(at: url)
+        let flags: Set<URLResourceKey> = [.isSymbolicLinkKey, .isRegularFileKey, .isHiddenKey]
+        let keys: Set<URLResourceKey> = [
+            .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey,
+            .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey, .ubiquitousItemUploadingErrorKey,
+            .ubiquitousItemDownloadingErrorKey,
+        ]
+        let files = try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(flags))
+        var ready: [URL] = []
+        // Check metadata before coordinating any reads. A placeholder can block a coordinated read.
+        for file in files {
+            let name = file.lastPathComponent
+            let placeholder = name.hasPrefix(".") && name.hasSuffix(".icloud")
+            let id = placeholder ? String(name.dropFirst().dropLast(7)) : name
+            guard !id.hasPrefix("."),
+                id.lowercased().hasSuffix(".md") || (includeOrder && id == DocumentOrder.filename)
+            else { continue }
+            do {
+                let info = try file.resourceValues(forKeys: flags)
+                guard info.isSymbolicLink != true, info.isRegularFile == true else { continue }
+                if placeholder {
+                    guard snapshot.sync.cloud || manager.isUbiquitousItem(at: file) else { continue }
+                    snapshot.pending.insert(id)
+                    try manager.startDownloadingUbiquitousItem(at: url.appendingPathComponent(id))
+                    continue
+                }
+                guard info.isHidden != true else { continue }
+                let values = try file.resourceValues(forKeys: keys)
+                snapshot.sync.inspect(values)
+                if let status = values.ubiquitousItemDownloadingStatus, status != .current {
+                    snapshot.pending.insert(id)
+                    if values.ubiquitousItemIsDownloading != true {
+                        try manager.startDownloadingUbiquitousItem(at: file)
+                    }
+                } else {
+                    ready.append(file)
+                }
+            } catch {
+                snapshot.pending.insert(id)
+                snapshot.sync.error = error.localizedDescription
+            }
+        }
+        snapshot.sync.downloading = snapshot.pending.count
+        for file in ready {
+            do {
+                let item = try coordinatedRead(file)
+                if item.id == DocumentOrder.filename {
+                    snapshot.order = try DocumentOrder.decode(item)
+                } else {
+                    snapshot.records.append(item)
+                }
+            } catch {
+                snapshot.pending.insert(file.lastPathComponent)
+                snapshot.sync.error = error.localizedDescription
+            }
+        }
+        snapshot.records.sort { $0.modified == $1.modified ? $0.id < $1.id : $0.modified > $1.modified }
+        if let order = snapshot.order { snapshot.records = order.sorted(snapshot.records) }
+        return snapshot
+    }
+
+    func saveOrder(_ order: DocumentOrder, replacing previous: DocumentOrder?) async throws {
+        var problem: NSError?
+        var result: Result<Void, Error>?
+        let target = url.appendingPathComponent(DocumentOrder.filename)
+        NSFileCoordinator().coordinate(writingItemAt: target, options: [], error: &problem) { file in
+            result = Result {
+                if let previous {
+                    guard try DocumentOrder.decode(self.record(file)) == previous else {
+                        throw Issue.message("The order changed elsewhere. Refresh and try again.")
+                    }
+                }
+                try JSONEncoder().encode(order).write(
+                    to: file, options: previous == nil ? .withoutOverwriting : .atomic)
+            }
+        }
+        if let problem { throw problem }
+        guard let result else { throw Issue.message("Could not save the document order.") }
+        try result.get()
     }
 
     func save(id: String, content: String, previous: String?) async throws -> Record {

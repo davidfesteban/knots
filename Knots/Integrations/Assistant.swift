@@ -13,6 +13,8 @@ struct ProviderPicker: View {
 
 struct Assistant: View {
     private let writing: WritingService
+    @ObservedObject private var local: LocalModel
+    @State private var generation: Task<Void, Never>?
     @EnvironmentObject var library: Library
     @Environment(\.dismiss) var dismiss
     @AppStorage("theme") var theme = Theme.black
@@ -30,6 +32,7 @@ struct Assistant: View {
 
     init(page: Page, group: UUID?, writing: WritingService, provider: WritingService.Provider) {
         self.writing = writing
+        _local = ObservedObject(wrappedValue: writing.local)
         _page = State(initialValue: page)
         _group = State(initialValue: group)
         _provider = State(initialValue: provider)
@@ -63,6 +66,7 @@ struct Assistant: View {
                 .frame(width: 530, height: 545)
             #endif
             .background(Backdrop()).preferredColorScheme(theme.palette.dark ? .dark : .light)
+            .onDisappear { generation?.cancel() }
             .onChange(of: provider) { _, _ in
                 error = ""
             }
@@ -101,6 +105,7 @@ struct Assistant: View {
 
     @ViewBuilder private var providerDetails: some View {
         switch provider {
+        case .embedded: ModelControls(local: local)
         case .device:
             Text(WritingService.deviceUnavailable ?? "The document is processed on this device.").font(
                 .callout)
@@ -122,11 +127,12 @@ struct Assistant: View {
         Button(waiting ? "Preparing edit…" : "Preview edit") {
             waiting = true
             error = ""
-            Task {
+            generation = Task {
                 defer { waiting = false }
                 do {
                     let result = try await writing.generate(
                         prompt, document: page.source, provider: provider, model: localModel)
+                    try Task.checkCancellation()
                     review(result)
                 } catch { self.error = error.localizedDescription }
             }
@@ -137,6 +143,7 @@ struct Assistant: View {
 
     private var ready: Bool {
         switch provider {
+        case .embedded: return local.installed && LocalModel.supported && !local.generating
         case .device: return WritingService.deviceUnavailable == nil
         #if os(macOS)
             case .sushi: return !localModel.isEmpty
@@ -160,4 +167,34 @@ struct Assistant: View {
             } catch { if provider == .sushi { self.error = "Sushi is unavailable on this Mac." } }
         }
     #endif
+}
+
+struct ModelControls: View {
+    @ObservedObject var local: LocalModel
+    @State private var confirmRemoval = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Qwen 2.5 · 1.5B · 4-bit").font(.headline)
+            if !LocalModel.supported {
+                Text("Requires Apple silicon with at least 6 GB of memory and a compatible GPU.")
+            } else if let value = local.progress {
+                ProgressView(value: value)
+                Button("Cancel download") { local.cancel() }
+            } else if local.installed {
+                Text("Ready offline. Short documents stay on this device.")
+                Button("Remove model", role: .destructive) { confirmRemoval = true }
+                    .disabled(local.generating)
+                    .confirmationDialog("Remove Qwen from this device?", isPresented: $confirmRemoval) {
+                        Button("Remove model", role: .destructive) { local.remove() }
+                    }
+            } else {
+                Text(
+                    "Download once from Hugging Face to edit short documents offline. Your notes stay on this device."
+                )
+                Button("Download Qwen · 877 MB") { local.install() }.buttonStyle(.bordered)
+            }
+            if let error = local.error { Text(error).foregroundStyle(.red) }
+        }.font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
 }

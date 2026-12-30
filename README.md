@@ -24,15 +24,15 @@ Choose a folder and start writing. Keep it on your device for offline use, or op
 </p>
 
 - **Write** with headings, bold text and syntax-highlighted code. Add a table, calculate totals with formulas and link a chart to the result.
-- **Organize** by dragging documents between groups. Hide completed items on one list or board without changing the others.
-- **Capture** a thought with Siri or add a task through one of seven built-in [Shortcuts actions](docs/Guide.md#siri-and-shortcuts).
+- **Organize** by dragging documents into order or moving them between groups. Hide completed items on one list or board without changing the others.
+- **Capture** a thought with on-device dictation or Siri, or add a task through one of seven built-in [Shortcuts actions](docs/Guide.md#siri-and-shortcuts).
 - **Recover** a deleted document from [Trash](docs/Guide.md#trash) or undo recent edits.
 
 ## Privacy and optional AI
 
 Knots needs no account, subscription or developer server. The app has no analytics SDK or tracking pixels.
 
-The [writing assistant](docs/Guide.md#writing-assistant) can use Apple Intelligence on supported devices or a local Sushi model on Mac. It receives the open document and your request. You decide whether to apply the edit.
+The [writing assistant](docs/Guide.md#writing-assistant) offers Apple Intelligence, optional offline Qwen on compatible Apple silicon devices and Sushi on Mac. Qwen needs a one-time 877 MB download per device. It receives the open document and your request. You decide whether to apply the edit.
 
 [Local MCP on Mac](docs/Guide.md#local-mcp-on-mac) is off by default. Enabling it gives local clients running as you direct read, write and delete access to **all linked folders**. A connected agent may send content to its own provider.
 
@@ -51,7 +51,7 @@ The next priority is making it faster to capture a thought or check off a task o
 
 ## Build
 
-Open `Knots.xcodeproj` in Xcode and run the **Knots** scheme on My Mac or an iPhone simulator. You can also use the [iPhone preview launcher](scripts/iphone-preview.command). Knots supports macOS 14 and iOS/iPadOS 17 or later.
+Install Xcode’s Metal Toolchain with `xcodebuild -downloadComponent MetalToolchain`. Open `Knots.xcodeproj` in Xcode and run the **Knots** scheme on My Mac or an iPhone simulator. You can also use the [iPhone preview launcher](scripts/iphone-preview.command). Knots supports macOS 14 and iOS/iPadOS 17 or later.
 
 For a physical device, choose a signing team and a unique bundle ID. Keep personal overrides in the ignored `Local.xcconfig`. Mac development builds run outside the sandbox. Use `-xcconfig Store.xcconfig` for sandbox checks.
 
@@ -82,3 +82,5 @@ Tests use temporary folders, a local model fixture and a separately signed copy 
 ## License
 
 Source available for **private, personal, non-commercial use only**. See the [Knots Personal Use License](LICENSE).
+
+[Third-party notices](Knots/Notices.txt) cover the bundled libraries and optional model.

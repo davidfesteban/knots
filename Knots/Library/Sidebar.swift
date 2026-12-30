@@ -5,16 +5,24 @@ struct Sidebar: View {
     @Binding var settings: Bool
     @Binding var showTrash: Bool
     let palette: Palette
+    @State private var dictate = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Mark()
                 Text("Knots").font(
                     palette.retro
                         ? .system(size: 23, weight: .bold, design: .monospaced)
-                        : .system(size: 30, weight: .semibold, design: .serif))
-                Spacer()
+                        : .system(size: 30, weight: .semibold, design: .serif)
+                )
+                .lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Button {
+                    dictate = true
+                } label: {
+                    Image(systemName: "mic").frame(width: 32, height: 38)
+                }.accessibilityLabel("New voice note").help("New voice note")
                 Button {
                     Task { await library.refresh() }
                 } label: {
@@ -54,6 +62,22 @@ struct Sidebar: View {
                 }
             }
             GroupBar(showTrash: $showTrash)
+            if library.sync.cloud || library.sync.error != nil {
+                Button {
+                    if let error = library.sync.detail {
+                        library.problem = error
+                    } else {
+                        Task { await library.refresh() }
+                    }
+                } label: {
+                    Label(
+                        library.status,
+                        systemImage: library.sync.error == nil ? "icloud" : "exclamationmark.triangle"
+                    )
+                    .font(.caption).foregroundStyle(library.sync.error == nil ? palette.muted : palette.warm)
+                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             DocumentList()
             if let item = library.removed {
                 HStack {
@@ -92,5 +116,6 @@ struct Sidebar: View {
             .top, palette.retro ? 6 : 18
         ).padding(.bottom, palette.retro ? 7 : 14)
         .desktopWindow(palette)
+        .sheet(isPresented: $dictate) { VoiceNote().environmentObject(library) }
     }
 }

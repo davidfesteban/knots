@@ -38,7 +38,7 @@ struct Root: View {
         .preferredColorScheme(palette.dark ? .dark : .light)
         .disabled(library.busy)
         .overlay { if library.busy { ProgressView().padding().background(.regularMaterial, in: Capsule()) } }
-        .sheet(isPresented: $settings) { Preferences().environmentObject(library) }
+        .sheet(isPresented: $settings) { Preferences(local: writing.local).environmentObject(library) }
         .sheet(isPresented: $showTrash) { TrashSheet().environmentObject(library) }
         .sheet(isPresented: $assist) {
             if let page = library.current {
@@ -74,17 +74,28 @@ struct Root: View {
         .task(id: phase) {
             guard phase == .active else { return }
             // Some file providers deliver no directory events for in-place edits.
+            var passes = 0
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(10)) } catch { break }
+                let soon = passes < 3 || (library.sync.pending && passes < 12)
+                do { try await Task.sleep(for: .seconds(soon ? 2 : 10)) } catch { break }
                 await library.poll()
+                passes += 1
             }
         }
         .onChange(of: phase) { _, state in
-            Task {
-                if state != .active {
+            if state == .active {
+                Task { await library.poll() }
+            } else {
+                #if os(iOS)
+                    let background = SaveTime()
+                #endif
+                Task {
+                    // Let the editor commit pending list and board entries in this scene transition.
+                    await Task.yield()
                     await library.flushAll()
-                } else {
-                    await library.poll()
+                    #if os(iOS)
+                        background.end()
+                    #endif
                 }
             }
         }
@@ -109,3 +120,19 @@ struct Root: View {
         }
     }
 }
+
+#if os(iOS)
+    @MainActor private final class SaveTime {
+        private var token = UIBackgroundTaskIdentifier.invalid
+        init() {
+            token = UIApplication.shared.beginBackgroundTask(withName: "Save Knots edits") { [weak self] in
+                self?.end()
+            }
+        }
+        func end() {
+            guard token != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(token)
+            token = .invalid
+        }
+    }
+#endif

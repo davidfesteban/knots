@@ -15,6 +15,7 @@ struct Editor: View {
     }
 
     @EnvironmentObject var library: Library
+    @Environment(\.scenePhase) private var phase
     @FocusState private var focus: Field?
     @State private var draft = ""
     @State private var editing: Row?
@@ -81,7 +82,11 @@ struct Editor: View {
                         Label("Move to Trash", systemImage: "trash")
                     }
                     if page.kind == .board { Button("Add column") { rename(nil) } }
-                    Button("Save now") { Task { await library.flush(page.id) } }
+                    Button("Save now") {
+                        commitEntry()
+                        Task { await library.refresh() }
+                    }
+                    Text(library.status)
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.title3).frame(width: 28, height: 36)
                 }
@@ -177,6 +182,9 @@ struct Editor: View {
         }
         .sheet(item: $editing) { row in
             CardEdit(row: row, page: $page)
+        }
+        .onChange(of: phase) { _, state in
+            if state != .active { commitEntry() }
         }
         .onChange(of: focus) { old, next in
             if old == .item && !draft.singleLine.isEmpty {
